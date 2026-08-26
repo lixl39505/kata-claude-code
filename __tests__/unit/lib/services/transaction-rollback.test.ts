@@ -6,11 +6,10 @@
  */
 
 import { executeInTransaction } from '@/lib/db/transaction';
-import { createIssue as createIssueDb, findIssueById } from '@/lib/db/issues';
-import { createIssueAuditLog, findAuditLogsByIssueId } from '@/lib/db/issue-audit-logs';
+import { createIssue as createIssueDb } from '@/lib/db/issues';
+import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 import { createComment } from '@/lib/db/issue-comments';
 import { createCommentMentions } from '@/lib/db/issue-comment-mentions';
-import { createNotifications } from '@/lib/db/notifications';
 import { addProjectMember as addProjectMemberDb, findProjectMember } from '@/lib/db/project-members';
 import Database from 'better-sqlite3';
 
@@ -139,7 +138,7 @@ describe('Transaction Rollback Tests', () => {
       expect(() => {
         executeInTransaction(memDb, (txnDb) => {
           // Create issue
-          const issue = createIssueDb(txnDb, {
+          createIssueDb(txnDb, {
             projectId,
             title: 'Test Issue',
             description: 'Test Description',
@@ -290,9 +289,9 @@ describe('Transaction Rollback Tests', () => {
       // Verify all issues were rolled back to original status
       const rolledBackIssues = memDb
         .prepare(`SELECT id, status FROM issues WHERE id IN (${issueIds.map(() => '?').join(',')})`)
-        .all(...issueIds);
+        .all(...issueIds) as Array<{ id: string; status: string }>;
 
-      rolledBackIssues.forEach((issue: any) => {
+      rolledBackIssues.forEach((issue) => {
         expect(issue.status).toBe('OPEN');
       });
 

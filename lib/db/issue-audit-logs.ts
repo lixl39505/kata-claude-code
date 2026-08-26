@@ -13,7 +13,7 @@ export type AuditLogAction =
 
 export interface IssueAuditLog {
   id: string;
-  issueId: string;
+  issueId: string | null;
   projectId: string;
   actorId: string;
   action: AuditLogAction;
@@ -58,12 +58,12 @@ export function createIssueAuditLog(
 
   return {
     id,
-    issueId: data.issueId,
+    issueId: data.issueId ?? null,
     projectId: data.projectId,
     actorId: data.actorId,
     action: data.action,
-    fromStatus: data.fromStatus,
-    toStatus: data.toStatus,
+    fromStatus: data.fromStatus ?? null,
+    toStatus: data.toStatus ?? null,
     fromAssigneeId: data.fromAssigneeId ?? null,
     toAssigneeId: data.toAssigneeId ?? null,
     createdAt,

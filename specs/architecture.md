@@ -58,6 +58,42 @@
 - Zod Schema 是输入结构唯一来源
 - 校验必须在进入 service 前完成
 
+## 前端结构
+
+前端基于 Next.js App Router, 目录组织如下：
+
+```bash
+/app
+    /(app)/            # 受保护路由组（客户端守卫）
+        layout.tsx     # AuthProvider + AuthGate + AppShell
+        dashboard/ projects/ issues/ notifications/
+    /login             # 登录页（最小登录表单）
+    /page.tsx          # 跳转 /dashboard
+/components
+    /auth              # AuthProvider / AuthGate / LoginForm
+    /layout            # AppShell / MainNav
+    /notifications     # UnreadCountBadge
+    /ui                # LoadingState / ErrorState / EmptyState
+/lib/api
+    client.ts          # apiFetch 基础封装 + ApiClientError
+    auth.ts            # fetchCurrentUser / loginUser / logoutUser
+    notifications.ts   # fetchUnreadCount
+```
+
+前端调用边界：
+
+- UI 组件只能通过 `lib/api` 的 client 访问后端 API, 禁止在组件内直接 fetch
+- 当前用户信息必须来自 Auth API (`/api/auth/me`), 禁止硬编码用户或绕过 Auth API 获取用户数据
+- `lib/api/client.ts` 消费后端统一错误结构 `{ code, message, details?, requestId? }`, 非 2xx 一律转为 `ApiClientError`（含 code/status）, 网络失败兜底为 `NETWORK_ERROR`
+- 前端错误展示按 code 映射友好文案, 不得渲染内部错误细节
+- `CurrentUser` 类型与 `/api/auth/me` 实际返回对齐：`{ id, email, name, createdAt, updatedAt }`. 用户级 role（Admin/Member/Viewer）尚未在后端实现, 前端不得虚构；待 RBAC 后端落地后再扩展该类型
+
+认证保护约束：
+
+- `(app)` 路由组由客户端守卫保护：`AuthProvider` 维护 `loading | authenticated | unauthenticated | error` 状态机, `AuthGate` 在未登录时跳转 `/login`
+- 认证加载中必须显示明确 loading 状态, 认证失败必须显示可理解错误并可重试
+- 登录态数据不得缓存绕过 Auth API 重新校验
+
 ## 安全约束
 
 所有 API 端点必须满足以下安全约束：

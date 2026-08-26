@@ -7,10 +7,10 @@ import { savedViewIssuesQuerySchema } from '@/lib/validators/saved-view';
 // GET /api/issues/saved-views/:id/issues - Get issues using a saved view's filters
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params;
+    const { id } = await params;
 
     // Extract query parameters
     const searchParams = request.nextUrl.searchParams;

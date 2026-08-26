@@ -6,11 +6,11 @@ import { handleApiError } from '@/lib/errors';
 // GET /api/issues/views/:key - Get preset view results by key
 export async function GET(
   request: NextRequest,
-  { params }: { params: { key: string } }
+  { params }: { params: Promise<{ key: string }> }
 ) {
   try {
     // Extract key from route params and pagination from query params
-    const { key } = params;
+    const { key } = await params;
     const searchParams = request.nextUrl.searchParams;
 
     const viewParams = {

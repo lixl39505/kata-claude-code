@@ -5,10 +5,10 @@ import { deleteSavedView } from '@/lib/services/saved-view';
 // DELETE /api/issues/saved-views/:id - Delete a saved view
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params;
+    const { id } = await params;
 
     // Delete saved view
     await deleteSavedView(id);

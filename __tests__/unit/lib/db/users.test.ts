@@ -3,6 +3,7 @@ import {
   createUser,
   findUserByEmail,
   findUserById,
+  listUsers,
   updateUser,
 } from '@/lib/db/users';
 import type { UserData } from '@/lib/db/users';
@@ -195,6 +196,30 @@ describe('User Database Operations', () => {
       });
 
       expect(updated).toBeNull();
+    });
+  });
+
+  describe('listUsers', () => {
+    it('should return all users ordered by creation', () => {
+      const first = createUser(db, createTestUserData({ email: 'first@example.com' }));
+      const startTime = Date.now();
+      while (Date.now() - startTime < 2) {
+        // Wait to ensure a different timestamp
+      }
+      const second = createUser(
+        db,
+        createTestUserData({ email: 'second@example.com', name: 'Second User' })
+      );
+
+      const users = listUsers(db);
+
+      expect(users).toHaveLength(2);
+      expect(users[0].id).toBe(first.id);
+      expect(users[1].id).toBe(second.id);
+    });
+
+    it('should return empty array when there are no users', () => {
+      expect(listUsers(db)).toEqual([]);
     });
   });
 });

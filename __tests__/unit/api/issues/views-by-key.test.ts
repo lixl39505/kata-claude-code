@@ -68,7 +68,7 @@ describe('Issue Views by Key API', () => {
         'http://localhost:3000/api/issues/views/MY_ISSUES'
       );
       const response = await GET(request, {
-        params: { key: 'MY_ISSUES' },
+        params: Promise.resolve({ key: 'MY_ISSUES' }),
       });
       const data = await response.json();
 
@@ -101,7 +101,7 @@ describe('Issue Views by Key API', () => {
         'http://localhost:3000/api/issues/views/OPEN_ISSUES?limit=2&offset=0'
       );
       const response = await GET(request, {
-        params: { key: 'OPEN_ISSUES' },
+        params: Promise.resolve({ key: 'OPEN_ISSUES' }),
       });
       const data = await response.json();
 
@@ -119,7 +119,7 @@ describe('Issue Views by Key API', () => {
         'http://localhost:3000/api/issues/views/INVALID_KEY'
       );
       const response = await GET(request, {
-        params: { key: 'INVALID_KEY' },
+        params: Promise.resolve({ key: 'INVALID_KEY' }),
       });
       const data = await response.json();
 
@@ -133,7 +133,7 @@ describe('Issue Views by Key API', () => {
         'http://localhost:3000/api/issues/views/MY_ISSUES?limit=abc&offset=-1'
       );
       const response = await GET(request, {
-        params: { key: 'MY_ISSUES' },
+        params: Promise.resolve({ key: 'MY_ISSUES' }),
       });
       const data = await response.json();
 
@@ -149,7 +149,7 @@ describe('Issue Views by Key API', () => {
         'http://localhost:3000/api/issues/views/MY_ISSUES'
       );
       const response = await GET(request, {
-        params: { key: 'MY_ISSUES' },
+        params: Promise.resolve({ key: 'MY_ISSUES' }),
       });
       const data = await response.json();
 
@@ -165,7 +165,7 @@ describe('Issue Views by Key API', () => {
         'http://localhost:3000/api/issues/views/MY_ISSUES'
       );
       const response = await GET(request, {
-        params: { key: 'MY_ISSUES' },
+        params: Promise.resolve({ key: 'MY_ISSUES' }),
       });
       const data = await response.json();
 
@@ -181,7 +181,7 @@ describe('Issue Views by Key API', () => {
         'http://localhost:3000/api/issues/views/MY_ISSUES'
       );
       const response = await GET(request, {
-        params: { key: 'MY_ISSUES' },
+        params: Promise.resolve({ key: 'MY_ISSUES' }),
       });
       const data = await response.json();
 
@@ -209,7 +209,7 @@ describe('Issue Views by Key API', () => {
         'http://localhost:3000/api/issues/views/CLOSED_ISSUES'
       );
       const response = await GET(request, {
-        params: { key: 'CLOSED_ISSUES' },
+        params: Promise.resolve({ key: 'CLOSED_ISSUES' }),
       });
       const data = await response.json();
 

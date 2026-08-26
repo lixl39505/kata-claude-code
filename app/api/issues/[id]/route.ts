@@ -5,11 +5,11 @@ import { updateIssueSchema } from '@/lib/validators/issue';
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     // Get issueId from params
-    const issueId = params.id;
+    const { id: issueId } = await params;
 
     // First, fetch the issue using service layer (includes authorization)
     const issue = await getIssueByIdForUpdate(issueId);

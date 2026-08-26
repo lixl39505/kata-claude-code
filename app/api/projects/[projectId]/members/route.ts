@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { addProjectMember, listProjectMembers } from '@/lib/services/project-members';
 import { addProjectMemberSchema } from '@/lib/validators/project-members';
+import { projectIdSchema } from '@/lib/validators/project';
 import { handleApiError } from '@/lib/errors';
 
 /**
@@ -9,13 +10,14 @@ import { handleApiError } from '@/lib/errors';
  */
 export async function GET(
   request: NextRequest,
-  { params }: { params: { projectId: string } }
+  { params }: { params: Promise<{ projectId: string }> }
 ): Promise<NextResponse> {
   try {
-    const { projectId } = params;
+    const { projectId } = await params;
+    const validatedParams = projectIdSchema.parse({ projectId });
 
     // List members
-    const result = await listProjectMembers(projectId);
+    const result = await listProjectMembers(validatedParams.projectId);
 
     return NextResponse.json(result);
   } catch (error) {
@@ -29,10 +31,11 @@ export async function GET(
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { projectId: string } }
+  { params }: { params: Promise<{ projectId: string }> }
 ): Promise<NextResponse> {
   try {
-    const { projectId } = params;
+    const { projectId } = await params;
+    const validatedParams = projectIdSchema.parse({ projectId });
 
     // Parse request body
     const body = await request.json();
@@ -41,7 +44,7 @@ export async function POST(
     const validatedData = addProjectMemberSchema.parse(body);
 
     // Add member
-    const member = await addProjectMember(projectId, validatedData);
+    const member = await addProjectMember(validatedParams.projectId, validatedData);
 
     return NextResponse.json(member, { status: 201 });
   } catch (error) {

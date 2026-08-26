@@ -3,8 +3,8 @@ import { ProjectDetail } from '@/components/projects/ProjectDetail';
 export default async function ProjectDetailPage({
   params,
 }: {
-  params: Promise<{ id: string }>;
+  params: Promise<{ projectId: string }>;
 }) {
-  const { id } = await params;
-  return <ProjectDetail projectId={id} />;
+  const { projectId } = await params;
+  return <ProjectDetail projectId={projectId} />;
 }

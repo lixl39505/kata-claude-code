@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { ErrorState, LoadingState } from '@/components/ui/states';
+import { ProjectMembers } from '@/components/projects/ProjectMembers';
 import { archiveProject, fetchProject, fetchProjectMembers } from '@/lib/api/projects';
 import type { Project, ProjectMember } from '@/lib/api/projects';
 import { ApiClientError } from '@/lib/api/client';
@@ -66,6 +67,17 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const retry = useCallback(() => {
     setAttempt((n) => n + 1);
   }, []);
+
+  /** Re-fetch the member list after add / remove mutations. */
+  const refreshMembers = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      const membersResult = await fetchProjectMembers(projectId);
+      setData((prev) => (prev ? { ...prev, members: membersResult.items } : prev));
+    } catch {
+      // Keep the current list; the next full page load will re-sync.
+    }
+  }, [projectId]);
 
   const isOwner = useMemo(
     () => data?.members.some((m) => m.userId === user?.id && m.role === 'OWNER') ?? false,
@@ -175,43 +187,12 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         </p>
       )}
 
-      <section
-        className={`rounded-lg border bg-white p-6 ${
-          project.archived ? 'border-orange-200 opacity-70' : 'border-gray-200'
-        }`}
-        data-testid="project-info"
-      >
-        <h2 className="mb-4 text-base font-semibold text-gray-900">Members</h2>
-        {members.length === 0 ? (
-          <p className="text-sm text-gray-500">No members.</p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {members.map((member) => (
-              <li
-                key={member.id}
-                className="flex items-center justify-between py-3"
-                data-testid={`project-member-${member.userId}`}
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-gray-900">
-                    {member.displayName}
-                  </p>
-                  <p className="truncate text-sm text-gray-500">{member.email}</p>
-                </div>
-                <span
-                  className={`ml-4 rounded px-2 py-0.5 text-xs font-medium ${
-                    member.role === 'OWNER'
-                      ? 'bg-gray-900 text-white'
-                      : 'bg-gray-100 text-gray-700'
-                  }`}
-                >
-                  {member.role}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <ProjectMembers
+        projectId={project.id}
+        members={members}
+        isOwner={isOwner}
+        onRefresh={refreshMembers}
+      />
     </div>
   );
 }

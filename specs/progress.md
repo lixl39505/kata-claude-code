@@ -36,10 +36,14 @@
 - Project 前端管理界面（列表 / 创建 / 详情 / 成员展示 / 归档交互 / 权限控制可见操作 / loading / empty / error 状态 / 通用表单组件）
 - 评论权限修正（项目成员可读写评论, 对齐 requirements 权限模型）
 - Issue 核心前端界面（列表 / 筛选 / 分页 / 创建 / 详情 / 状态切换与 closeReason / assignee 修改 / 评论列表与发表 / 乐观锁 CONFLICT 处理 / URL query 筛选保持）
+- 用户列表 API（GET /api/users / Service 层 passwordHash 脱敏 / 成员候选来源）
+- members 路由 Next 16 params 修复（Promise params + 路径参数校验）
+- 前端路由 slug 冲突修复（projects/[id] 与 projects/[projectId] 冲突导致 dev server 无法启动）
+- Project 成员管理前端界面（成员列表 / Owner 添加与移除 / 候选用户下拉 / 重复添加・未关闭 Issue 阻塞・最后 Owner 保护错误提示 / 非 Owner 只读）
 
 ## 当前任务
 
-- Issue 核心前端界面（task-032-issue-core-ui）- 已完成
+- Project 成员管理前端界面（task-033-project-member-ui）- 已完成
 
 ## 近期待办候选
 

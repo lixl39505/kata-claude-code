@@ -125,3 +125,34 @@ export function archiveProject(id: string): Promise<ArchiveProjectResult> {
     method: 'PATCH',
   });
 }
+
+/**
+ * Add a member to a project (project owners only; role defaults to MEMBER).
+ *
+ * @throws {ApiClientError} CONFLICT (409) when the user is already a member
+ */
+export function addProjectMember(
+  projectId: string,
+  input: { userId: string }
+): Promise<ProjectMember> {
+  return apiFetch<ProjectMember>(`/api/projects/${projectId}/members`, {
+    method: 'POST',
+    body: input,
+  });
+}
+
+/**
+ * Remove a member from a project (project owners only).
+ *
+ * @throws {ApiClientError} VALIDATION_ERROR when the member still has unclosed
+ * issues assigned or is the last owner
+ */
+export function removeProjectMember(
+  projectId: string,
+  userId: string
+): Promise<{ success: boolean }> {
+  return apiFetch<{ success: boolean }>(
+    `/api/projects/${projectId}/members/${userId}`,
+    { method: 'DELETE' }
+  );
+}

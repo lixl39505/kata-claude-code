@@ -59,6 +59,20 @@ export function findUserById(db: Database.Database, id: string): User | null {
   return row || null;
 }
 
+/**
+ * List all users. NOTE: rows include passwordHash — the service layer is
+ * responsible for stripping it before returning anything to the API layer.
+ */
+export function listUsers(db: Database.Database): User[] {
+  const stmt = db.prepare(`
+    SELECT id, email, password_hash as passwordHash, name, created_at as createdAt, updated_at as updatedAt
+    FROM users
+    ORDER BY created_at ASC
+  `);
+
+  return stmt.all() as User[];
+}
+
 export function updateUser(
   db: Database.Database,
   id: string,

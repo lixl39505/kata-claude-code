@@ -80,15 +80,16 @@
     /auth              # AuthProvider / AuthGate / LoginForm
     /layout            # AppShell / MainNav
     /notifications     # UnreadCountBadge
-    /projects          # ProjectList / CreateProjectForm / ProjectDetail
+    /projects          # ProjectList / CreateProjectForm / ProjectDetail / ProjectMembers
     /issues            # IssueList / CreateIssueForm / IssueDetail
     /ui                # LoadingState / ErrorState / EmptyState / FormField 等表单组件
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
     auth.ts            # fetchCurrentUser / loginUser / logoutUser
     notifications.ts   # fetchUnreadCount
-    projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject
+    projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember
     issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment
+    users.ts           # fetchUsers（成员候选来源, 不含 passwordHash）
 ```
 
 前端调用边界：
@@ -103,6 +104,8 @@
 - Issue 状态 / assignee 更新走乐观锁（expectedUpdatedAt）, 前端收到 CONFLICT 时提示数据已被其他操作更新并提供重新加载, 不得静默覆盖
 - Issue 详情路由 `/issues/:id` 依赖 `?projectId=` 定位（后端无单 ID 查询接口）; 列表筛选状态保存在 URL query, 刷新后可恢复
 - 评论权限为项目成员可读写（Service 层校验 isProjectMember）; UI 展示作者 / 时间 / 内容与 @ mentions, 不做富文本
+- 成员管理 UI 仅对 Project Owner 显示（添加 / 移除）; 候选用户来自 GET /api/users（需登录, Service 层剥离 passwordHash）; 重复添加 / 未关闭 Issue 阻塞 / 最后 Owner 保护等后端错误必须显式展示, 不得静默失败
+- 动态路由 params 在 Next 16 中为 Promise, 所有 route handler 必须使用 `params: Promise<...>` + await（旧式同步解构会得到 undefined 并导致 404）
 
 认证保护约束：
 
@@ -184,6 +187,7 @@ flowchart TB
         AuditLogAPI["Audit Log API<br/>get issue audit logs with pagination"]
         NotificationAPI["Notification API<br/>list / unread-count / mark read / batch read"]
         HealthAPI["Health API<br/>GET /api/health (no auth)"]
+        UserAPI["User API<br/>GET /api/users (member candidates)"]
     end
 
     subgraph Validation["校验层"]
@@ -292,6 +296,9 @@ flowchart TB
     AuditService --> DBLayer
 
     HealthAPI --> HealthService
+    UserAPI --> UserService["User Service"]
+    UserService --> AuthModule
+    UserService --> DBLayer
     HealthService --> DBLayer
     DBLayer --> MigrationRunner
     MigrationRunner --> LoggerModule

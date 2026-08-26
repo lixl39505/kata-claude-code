@@ -212,7 +212,7 @@ describe('ProjectDetail', () => {
     renderDetail();
 
     expect(await screen.findByTestId('error-state')).toHaveTextContent('No access');
-    expect(screen.queryByTestId('project-info')).toBeNull();
+    expect(screen.queryByTestId('project-members')).toBeNull();
   });
 
   it('shows a unified error state when the project does not exist', async () => {

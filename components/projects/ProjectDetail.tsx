@@ -147,7 +147,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
         <div className="flex items-center gap-3">
           <Link
-            href={`/issues?projectId=${project.id}`}
+            href={`/projects/${project.id}/issues`}
             className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
             data-testid="view-issues-link"
           >

@@ -1,0 +1,224 @@
+/**
+ * Issue API client.
+ *
+ * Mirrors the actual backend contract:
+ * - list:   GET /api/issues (bare filters as query params, paginated result)
+ * - create: POST /api/projects/:projectId/issues (title / description only;
+ *           priority and assignee are not part of the create contract)
+ * - detail / state / assignee / comments are nested under the project:
+ *   /api/projects/:projectId/issues/:issueId/...
+ * - state and assignee updates require expectedUpdatedAt (optimistic locking)
+ */
+
+import { z } from 'zod';
+import { apiFetch } from './client';
+
+export type IssueState = 'OPEN' | 'CLOSED';
+export type CloseReason = 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE';
+
+export interface Issue {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string | null;
+  status: IssueState;
+  closeReason: CloseReason | null;
+  createdById: string;
+  assigneeId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IssuePagination {
+  limit: number;
+  offset: number;
+  hasNextPage: boolean;
+}
+
+export interface IssueListResult {
+  items: Issue[];
+  total: number;
+  pagination: IssuePagination;
+}
+
+export interface CommentMention {
+  userId: string;
+  displayName: string;
+}
+
+export interface CommentWithMentions {
+  id: string;
+  issueId: string;
+  projectId: string;
+  authorId: string;
+  content: string;
+  createdAt: string;
+  mentions: CommentMention[];
+}
+
+export interface IssueFilters {
+  projectId?: string;
+  state?: IssueState;
+  assigneeId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface CreateIssueInput {
+  title: string;
+  description?: string;
+}
+
+export interface UpdateIssueStateInput {
+  state: IssueState;
+  closeReason?: CloseReason;
+  expectedUpdatedAt: string;
+}
+
+export interface UpdateIssueAssigneeInput {
+  assigneeId: string | null;
+  expectedUpdatedAt: string;
+}
+
+export const PAGE_SIZE = 20;
+
+/**
+ * Frontend mirror of the backend createIssueSchema.
+ * Used for UX only — the backend remains the final source of validation.
+ */
+export const createIssueFormSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Title is required')
+    .max(200, 'Title must be at most 200 characters'),
+  description: z
+    .string()
+    .trim()
+    .max(5000, 'Description must be at most 5000 characters'),
+});
+
+export type CreateIssueFormValues = z.infer<typeof createIssueFormSchema>;
+
+/**
+ * Frontend mirror of the backend createCommentSchema.
+ */
+export const commentFormSchema = z.object({
+  content: z
+    .string()
+    .trim()
+    .min(1, 'Comment cannot be empty')
+    .max(5000, 'Comment must be at most 5000 characters'),
+});
+
+function issueFiltersToQuery(filters: IssueFilters): string {
+  const params = new URLSearchParams();
+  if (filters.projectId) params.set('projectId', filters.projectId);
+  if (filters.state) params.set('state', filters.state);
+  if (filters.assigneeId) params.set('assigneeId', filters.assigneeId);
+  params.set('limit', String(filters.limit ?? PAGE_SIZE));
+  params.set('offset', String(filters.offset ?? 0));
+  return params.toString();
+}
+
+/**
+ * List issues visible to the current user, optionally filtered.
+ *
+ * @throws {ApiClientError} UNAUTHENTICATED (401) when not signed in
+ */
+export function fetchIssues(filters: IssueFilters = {}): Promise<IssueListResult> {
+  return apiFetch<IssueListResult>(`/api/issues?${issueFiltersToQuery(filters)}`);
+}
+
+/**
+ * Create an issue in a project. The backend only accepts title / description;
+ * assignment happens afterwards from the issue detail page.
+ *
+ * @throws {ApiClientError} VALIDATION_ERROR on invalid input, FORBIDDEN when not a project member
+ */
+export function createIssue(
+  projectId: string,
+  input: CreateIssueInput
+): Promise<Issue> {
+  return apiFetch<Issue>(`/api/projects/${projectId}/issues`, {
+    method: 'POST',
+    body: input,
+  });
+}
+
+/**
+ * Fetch a single issue. The API is nested under the project, so both IDs are required.
+ *
+ * @throws {ApiClientError} NOT_FOUND (404) / FORBIDDEN (403) when inaccessible
+ */
+export function fetchIssue(projectId: string, issueId: string): Promise<Issue> {
+  return apiFetch<Issue>(`/api/projects/${projectId}/issues/${issueId}`);
+}
+
+/**
+ * Change the issue state (OPEN / CLOSED). Requires expectedUpdatedAt; a stale
+ * value is rejected by the backend with CONFLICT.
+ *
+ * @throws {ApiClientError} CONFLICT when the issue changed concurrently
+ */
+export function updateIssueState(
+  projectId: string,
+  issueId: string,
+  input: UpdateIssueStateInput
+): Promise<Issue> {
+  return apiFetch<Issue>(`/api/projects/${projectId}/issues/${issueId}/state`, {
+    method: 'PATCH',
+    body: input,
+  });
+}
+
+/**
+ * Set or clear the issue assignee. The assignee must be a project member;
+ * null clears the assignment. Requires expectedUpdatedAt (optimistic locking).
+ *
+ * @throws {ApiClientError} CONFLICT when the issue changed concurrently
+ */
+export function updateIssueAssignee(
+  projectId: string,
+  issueId: string,
+  input: UpdateIssueAssigneeInput
+): Promise<Issue> {
+  return apiFetch<Issue>(`/api/projects/${projectId}/issues/${issueId}/assignee`, {
+    method: 'PATCH',
+    body: input,
+  });
+}
+
+/**
+ * List the comments of an issue (returns a bare array with mentions).
+ *
+ * @throws {ApiClientError} NOT_FOUND / FORBIDDEN when inaccessible
+ */
+export function fetchComments(
+  projectId: string,
+  issueId: string
+): Promise<CommentWithMentions[]> {
+  return apiFetch<CommentWithMentions[]>(
+    `/api/projects/${projectId}/issues/${issueId}/comments`
+  );
+}
+
+/**
+ * Post a comment. @ mentions follow the backend syntax and must reference
+ * project members.
+ *
+ * @throws {ApiClientError} VALIDATION_ERROR on empty content or invalid mentions
+ */
+export function createComment(
+  projectId: string,
+  issueId: string,
+  input: { content: string }
+): Promise<CommentWithMentions> {
+  return apiFetch<CommentWithMentions>(
+    `/api/projects/${projectId}/issues/${issueId}/comments`,
+    {
+      method: 'POST',
+      body: input,
+    }
+  );
+}

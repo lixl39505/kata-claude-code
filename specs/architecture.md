@@ -66,10 +66,14 @@
 /app
     /(app)/            # 受保护路由组（客户端守卫）
         layout.tsx     # AuthProvider + AuthGate + AppShell
-        dashboard/ issues/ notifications/
+        dashboard/ notifications/
+        issues/        # Issue 列表页（URL query 保存筛选）
+        issues/new     # Issue 创建页（?projectId= 继承上下文）
+        issues/[id]    # Issue 详情页（?projectId= 辅助定位, API 为嵌套路径）
         projects/      # Project 列表页
         projects/new   # Project 创建页
         projects/[id]  # Project 详情页（成员展示 / 归档）
+        projects/[projectId]/issues  # Project 上下文 Issue 列表
     /login             # 登录页（最小登录表单）
     /page.tsx          # 跳转 /dashboard
 /components
@@ -77,12 +81,14 @@
     /layout            # AppShell / MainNav
     /notifications     # UnreadCountBadge
     /projects          # ProjectList / CreateProjectForm / ProjectDetail
+    /issues            # IssueList / CreateIssueForm / IssueDetail
     /ui                # LoadingState / ErrorState / EmptyState / FormField 等表单组件
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
     auth.ts            # fetchCurrentUser / loginUser / logoutUser
     notifications.ts   # fetchUnreadCount
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject
+    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment
 ```
 
 前端调用边界：
@@ -93,6 +99,10 @@
 - 前端错误展示按 code 映射友好文案, 不得渲染内部错误细节
 - `CurrentUser` 类型与 `/api/auth/me` 实际返回对齐：`{ id, email, name, createdAt, updatedAt }`. 用户级 role（Admin/Member/Viewer）尚未在后端实现, 前端不得虚构；待 RBAC 后端落地后再扩展该类型
 - Project UI 权限控制仅用于交互体验：创建入口对已登录用户可见（后端允许所有已登录用户创建）, 归档操作仅对 Project Owner 可见（由 members 列表推导）, 最终权限由 Service 层校验
+- Issue UI 权限控制同样仅用于体验：写操作（创建 / 状态 / 指派 / 评论）对项目成员可见（由 members 列表推导当前用户成员身份）, 非成员访问显示统一 Forbidden 状态; assignee 候选仅来自当前 Project 成员
+- Issue 状态 / assignee 更新走乐观锁（expectedUpdatedAt）, 前端收到 CONFLICT 时提示数据已被其他操作更新并提供重新加载, 不得静默覆盖
+- Issue 详情路由 `/issues/:id` 依赖 `?projectId=` 定位（后端无单 ID 查询接口）; 列表筛选状态保存在 URL query, 刷新后可恢复
+- 评论权限为项目成员可读写（Service 层校验 isProjectMember）; UI 展示作者 / 时间 / 内容与 @ mentions, 不做富文本
 
 认证保护约束：
 
@@ -320,6 +330,7 @@ flowchart TB
 - Project Owner 可添加/移除 Project Member
 - Project Owner 可归档 Project（幂等, 归档写入审计日志）
 - Project Owner 和 Project Member 可访问该 Project 下的所有资源
+- Project Member 可创建 Issue / 变更状态 / 修改 assignee / 读写评论
 - 非 Project 成员不可访问 Project 下的任何资源
 - Issue assignee 必须是该 Project 的 Member
 - Project 至少需要保留一名 Owner

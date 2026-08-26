@@ -7,7 +7,7 @@ import { createCommentMentions, findMentionsByCommentId } from '@/lib/db/issue-c
 import { findProjectById } from '@/lib/db/projects';
 import { findIssueById } from '@/lib/db/issues';
 import { requireAuthenticatedUser } from '@/lib/services/auth';
-import { UnauthenticatedError, ValidationError } from '@/lib/errors';
+import { UnauthenticatedError, ValidationError, ForbiddenError } from '@/lib/errors';
 import type { CreateCommentInput } from '@/lib/validators/issue-comment';
 import Database from 'better-sqlite3';
 
@@ -54,11 +54,17 @@ jest.mock('@/lib/services/notification', () => ({
   createMentionNotifications: jest.fn(),
 }));
 
+jest.mock('@/lib/services/project-members', () => ({
+  isProjectMember: jest.fn(),
+  isProjectOwner: jest.fn(),
+}));
+
 import { getDb } from '@/lib/db';
 import { executeInTransactionAsync } from '@/lib/db/transaction';
 import { parseMentions } from '@/lib/services/comment-mention-parser';
 import { validateAndResolveMentions } from '@/lib/services/comment-mention-validator';
 import { createMentionNotifications } from '@/lib/services/notification';
+import { isProjectMember } from '@/lib/services/project-members';
 
 // Type the mocks
 const mockGetDb = getDb as jest.MockedFunction<typeof getDb>;
@@ -78,6 +84,7 @@ const mockFindIssueById = findIssueById as jest.MockedFunction<typeof findIssueB
 const mockParseMentions = parseMentions as jest.MockedFunction<typeof parseMentions>;
 const mockValidateAndResolveMentions = validateAndResolveMentions as jest.MockedFunction<typeof validateAndResolveMentions>;
 const mockCreateMentionNotifications = createMentionNotifications as jest.MockedFunction<typeof createMentionNotifications>;
+const mockIsProjectMember = isProjectMember as jest.MockedFunction<typeof isProjectMember>;
 
 describe('Issue Comment Service', () => {
   const mockDb = {
@@ -128,6 +135,7 @@ describe('Issue Comment Service', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetDb.mockReturnValue(mockDb);
+    mockIsProjectMember.mockReturnValue(true); // Default: user is a project member
     mockExecuteInTransactionAsync.mockImplementation((db, callback) => {
       // Directly execute the callback with the db, bypassing transaction
       // This is fine for unit tests since we're testing business logic, not transaction behavior
@@ -239,18 +247,31 @@ describe('Issue Comment Service', () => {
       expect(mockFindProjectById).toHaveBeenCalledWith(mockDb, 'project-123');
     });
 
-    it('should throw NotFoundError when project belongs to different user', async () => {
-      const otherUsersProject = { ...mockProject, ownerId: 'user-456' };
-
+    it('should throw ForbiddenError when user is not a project member', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
-      mockFindProjectById.mockReturnValue(otherUsersProject);
+      mockFindProjectById.mockReturnValue(mockProject);
+      mockIsProjectMember.mockReturnValue(false);
 
       await expect(
         createCommentInIssue('project-123', 'issue-123', validInput)
-      ).rejects.toThrow('Project');
+      ).rejects.toThrow(ForbiddenError);
 
-      expect(mockRequireAuthenticatedUser).toHaveBeenCalled();
-      expect(mockFindProjectById).toHaveBeenCalledWith(mockDb, 'project-123');
+      expect(mockIsProjectMember).toHaveBeenCalledWith('project-123', 'user-123');
+      expect(mockExecuteInTransactionAsync).not.toHaveBeenCalled();
+    });
+
+    it('should allow any project member (not only the owner) to comment', async () => {
+      const memberProject = { ...mockProject, ownerId: 'user-456' };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindProjectById.mockReturnValue(memberProject);
+      mockIsProjectMember.mockReturnValue(true);
+      mockFindIssueById.mockReturnValue(mockIssue);
+      mockCreateComment.mockReturnValue(mockComment);
+
+      const result = await createCommentInIssue('project-123', 'issue-123', validInput);
+
+      expect(result).toEqual({ ...mockComment, mentions: [] });
     });
 
     it('should throw NotFoundError when issue does not exist', async () => {
@@ -394,18 +415,31 @@ describe('Issue Comment Service', () => {
       expect(mockFindProjectById).toHaveBeenCalledWith(mockDb, 'project-123');
     });
 
-    it('should throw NotFoundError when project belongs to different user', async () => {
-      const otherUsersProject = { ...mockProject, ownerId: 'user-456' };
-
+    it('should throw ForbiddenError when user is not a project member', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
-      mockFindProjectById.mockReturnValue(otherUsersProject);
+      mockFindProjectById.mockReturnValue(mockProject);
+      mockIsProjectMember.mockReturnValue(false);
 
       await expect(listCommentsForIssue('project-123', 'issue-123')).rejects.toThrow(
-        'Project'
+        ForbiddenError
       );
 
-      expect(mockRequireAuthenticatedUser).toHaveBeenCalled();
-      expect(mockFindProjectById).toHaveBeenCalledWith(mockDb, 'project-123');
+      expect(mockIsProjectMember).toHaveBeenCalledWith('project-123', 'user-123');
+      expect(mockFindCommentsByIssueId).not.toHaveBeenCalled();
+    });
+
+    it('should allow any project member (not only the owner) to list comments', async () => {
+      const memberProject = { ...mockProject, ownerId: 'user-456' };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindProjectById.mockReturnValue(memberProject);
+      mockIsProjectMember.mockReturnValue(true);
+      mockFindIssueById.mockReturnValue(mockIssue);
+      mockFindCommentsByIssueId.mockReturnValue([]);
+
+      const result = await listCommentsForIssue('project-123', 'issue-123');
+
+      expect(result).toEqual([]);
     });
 
     it('should throw NotFoundError when issue does not exist', async () => {

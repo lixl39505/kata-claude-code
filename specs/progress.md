@@ -34,10 +34,12 @@
 - 前端应用壳与主导航（登录后主布局 / Projects·Issues·Notifications·Dashboard 导航 / 当前用户展示 / 退出登录 / 未读通知徽标 / 登录态保护 / 最小登录表单 / 前端 API client 基础封装）
 - Project 归档后端能力（projects.archived 列 / PATCH /api/projects/:id/archive / PROJECT_ARCHIVED 审计 / 幂等归档 / 仅 Project Owner 可归档）
 - Project 前端管理界面（列表 / 创建 / 详情 / 成员展示 / 归档交互 / 权限控制可见操作 / loading / empty / error 状态 / 通用表单组件）
+- 评论权限修正（项目成员可读写评论, 对齐 requirements 权限模型）
+- Issue 核心前端界面（列表 / 筛选 / 分页 / 创建 / 详情 / 状态切换与 closeReason / assignee 修改 / 评论列表与发表 / 乐观锁 CONFLICT 处理 / URL query 筛选保持）
 
 ## 当前任务
 
-- Project 前端管理界面（task-031-project-ui）- 已完成
+- Issue 核心前端界面（task-032-issue-core-ui）- 已完成
 
 ## 近期待办候选
 
@@ -78,4 +80,5 @@
 - 用户可以保存和使用自定义视图 ✅
 - 用户可以通过 UI 登录 / 退出并使用应用壳导航 ✅
 - 用户可以通过 UI 创建 / 查看 / 归档 Project ✅
+- 用户可以通过 UI 创建 / 查看 / 关闭 / 重开 / 指派 / 评论 Issue ✅
 - 用户可以查看操作记录（审计日志）

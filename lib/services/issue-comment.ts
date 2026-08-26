@@ -13,7 +13,7 @@ import { parseMentions } from './comment-mention-parser';
 import { validateAndResolveMentions } from './comment-mention-validator';
 import { executeInTransactionAsync } from '@/lib/db/transaction';
 import { createMentionNotifications } from './notification';
-import { isProjectOwner } from './project-members';
+import { isProjectMember, isProjectOwner } from './project-members';
 import type { CreateCommentInput } from '@/lib/validators/issue-comment';
 import { logInfo, getRequestId } from '@/lib/logger';
 
@@ -49,7 +49,7 @@ export interface CommentWithMentions extends IssueComment {
  * @param data - The comment data
  * @returns The created comment with mentions
  * @throws {UnauthenticatedError} If user is not authenticated
- * @throws {NotFoundError} If project or issue is not found or user doesn't own the project
+ * @throws {ForbiddenError} If user is not a member of the project
  * @throws {ValidationError} If mentioned users are not project members
  */
 export async function createCommentInIssue(
@@ -62,10 +62,15 @@ export async function createCommentInIssue(
   // Get current user
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user owns it
+  // Verify project exists
   const project = findProjectById(db, projectId);
-  if (!project || project.ownerId !== user.id) {
+  if (!project) {
     throw new NotFoundError('Project');
+  }
+
+  // Check if user is a project member
+  if (!isProjectMember(projectId, user.id)) {
+    throw new ForbiddenError('You do not have access to this project');
   }
 
   // Verify issue exists and belongs to project
@@ -136,7 +141,7 @@ export async function createCommentInIssue(
  * @param issueId - The ID of the issue
  * @returns Array of comments with mentions for the issue
  * @throws {UnauthenticatedError} If user is not authenticated
- * @throws {NotFoundError} If project or issue is not found or user doesn't own the project
+ * @throws {ForbiddenError} If user is not a member of the project
  */
 export async function listCommentsForIssue(
   projectId: string,
@@ -147,10 +152,15 @@ export async function listCommentsForIssue(
   // Get current user
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user owns it
+  // Verify project exists
   const project = findProjectById(db, projectId);
-  if (!project || project.ownerId !== user.id) {
+  if (!project) {
     throw new NotFoundError('Project');
+  }
+
+  // Check if user is a project member
+  if (!isProjectMember(projectId, user.id)) {
+    throw new ForbiddenError('You do not have access to this project');
   }
 
   // Verify issue exists and belongs to project

@@ -1,0 +1,554 @@
+'use client';
+
+/**
+ * Issue detail page body.
+ *
+ * Loads the issue, its comments, the project members (assignee candidates,
+ * display names) and the project itself. State / assignee updates pass the
+ * issue's updatedAt as expectedUpdatedAt; a CONFLICT response shows a
+ * reloadable banner instead of clobbering the current view.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import Link from 'next/link';
+import { useAuth } from '@/components/auth/AuthProvider';
+import { ErrorState, LoadingState, EmptyState } from '@/components/ui/states';
+import {
+  commentFormSchema,
+  createComment,
+  fetchComments,
+  fetchIssue,
+  updateIssueAssignee,
+  updateIssueState,
+} from '@/lib/api/issues';
+import type { CloseReason, CommentWithMentions, Issue } from '@/lib/api/issues';
+import { fetchProject, fetchProjectMembers } from '@/lib/api/projects';
+import type { Project, ProjectMember } from '@/lib/api/projects';
+import { ApiClientError } from '@/lib/api/client';
+
+type LoadStatus = 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
+
+interface DetailData {
+  issue: Issue;
+  comments: CommentWithMentions[];
+  members: ProjectMember[];
+  project: Project;
+}
+
+const CLOSE_REASONS: Array<{ value: CloseReason; label: string }> = [
+  { value: 'COMPLETED', label: 'Completed' },
+  { value: 'NOT_PLANNED', label: 'Not planned' },
+  { value: 'DUPLICATE', label: 'Duplicate' },
+];
+
+const ACTION_ERROR = 'The change could not be saved. Please try again.';
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleString();
+}
+
+export function IssueDetail({
+  projectId,
+  issueId,
+}: {
+  projectId?: string;
+  issueId: string;
+}) {
+  const { user } = useAuth();
+  const [data, setData] = useState<DetailData | null>(null);
+  const [status, setStatus] = useState<LoadStatus>('loading');
+  const [attempt, setAttempt] = useState(0);
+
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [savingState, setSavingState] = useState(false);
+  const [showCloseReason, setShowCloseReason] = useState(false);
+  const [closeReason, setCloseReason] = useState<CloseReason>('COMPLETED');
+  const [savingAssignee, setSavingAssignee] = useState(false);
+
+  const [commentText, setCommentText] = useState('');
+  const [commentError, setCommentError] = useState<string | null>(null);
+  const [submittingComment, setSubmittingComment] = useState(false);
+
+  const reload = useCallback(() => {
+    setAttempt((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!projectId) {
+      setStatus('error');
+      return;
+    }
+
+    setStatus('loading');
+    setData(null);
+    setConflict(false);
+    setActionError(null);
+    setShowCloseReason(false);
+
+    Promise.all([
+      fetchIssue(projectId, issueId),
+      fetchComments(projectId, issueId),
+      fetchProjectMembers(projectId),
+      fetchProject(projectId),
+    ])
+      .then(([issue, comments, membersResult, project]) => {
+        if (cancelled) return;
+        setData({
+          issue,
+          comments,
+          members: membersResult.items,
+          project,
+        });
+        setStatus('ready');
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        if (error instanceof ApiClientError) {
+          if (error.code === 'FORBIDDEN') {
+            setStatus('no-access');
+            return;
+          }
+          if (error.code === 'NOT_FOUND') {
+            setStatus('not-found');
+            return;
+          }
+        }
+        setStatus('error');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, issueId, attempt]);
+
+  const isMember = useMemo(
+    () => data?.members.some((m) => m.userId === user?.id) ?? false,
+    [data, user]
+  );
+
+  const displayName = useCallback(
+    (userId: string) =>
+      data?.members.find((m) => m.userId === userId)?.displayName ?? 'Unknown user',
+    [data]
+  );
+
+  function applyUpdatedIssue(updated: Issue) {
+    setData((prev) => (prev ? { ...prev, issue: updated } : prev));
+    setConflict(false);
+    setActionError(null);
+    setShowCloseReason(false);
+  }
+
+  function handleActionError(error: unknown) {
+    if (error instanceof ApiClientError && error.code === 'CONFLICT') {
+      setConflict(true);
+    } else {
+      setActionError(ACTION_ERROR);
+    }
+  }
+
+  async function closeIssue() {
+    if (!data || savingState) return;
+
+    setSavingState(true);
+    try {
+      const updated = await updateIssueState(projectId!, issueId, {
+        state: 'CLOSED',
+        closeReason,
+        expectedUpdatedAt: data.issue.updatedAt,
+      });
+      applyUpdatedIssue(updated);
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setSavingState(false);
+    }
+  }
+
+  async function reopenIssue() {
+    if (!data || savingState) return;
+
+    setSavingState(true);
+    try {
+      const updated = await updateIssueState(projectId!, issueId, {
+        state: 'OPEN',
+        expectedUpdatedAt: data.issue.updatedAt,
+      });
+      applyUpdatedIssue(updated);
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setSavingState(false);
+    }
+  }
+
+  async function changeAssignee(nextAssigneeId: string | null) {
+    if (!data || savingAssignee) return;
+
+    setSavingAssignee(true);
+    try {
+      const updated = await updateIssueAssignee(projectId!, issueId, {
+        assigneeId: nextAssigneeId,
+        expectedUpdatedAt: data.issue.updatedAt,
+      });
+      applyUpdatedIssue(updated);
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setSavingAssignee(false);
+    }
+  }
+
+  async function handleSubmitComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!data || submittingComment) return;
+
+    setCommentError(null);
+
+    const parsed = commentFormSchema.safeParse({ content: commentText });
+    if (!parsed.success) {
+      setCommentError(parsed.error.issues[0]?.message ?? 'Invalid comment');
+      return;
+    }
+
+    setSubmittingComment(true);
+    try {
+      const created = await createComment(projectId!, issueId, {
+        content: parsed.data.content,
+      });
+      setData((prev) =>
+        prev ? { ...prev, comments: [...prev.comments, created] } : prev
+      );
+      setCommentText('');
+    } catch (error) {
+      if (error instanceof ApiClientError && error.code === 'VALIDATION_ERROR') {
+        setCommentError('Please check the comment and try again.');
+      } else {
+        setCommentError('Failed to post the comment. Please try again.');
+      }
+    } finally {
+      setSubmittingComment(false);
+    }
+  }
+
+  if (status === 'loading') {
+    return <LoadingState label="Loading issue…" />;
+  }
+
+  if (status === 'no-access') {
+    return (
+      <ErrorState title="No access" description="You do not have access to this issue." />
+    );
+  }
+
+  if (status === 'not-found') {
+    return (
+      <ErrorState title="Issue not found" description="This issue does not exist." />
+    );
+  }
+
+  if (status === 'error' || !data) {
+    return (
+      <ErrorState
+        title="Failed to load issue"
+        description="Something went wrong while loading the issue. Please try again."
+        onRetry={reload}
+      />
+    );
+  }
+
+  const { issue, comments, members, project } = data;
+
+  return (
+    <div>
+      <div className="mb-4">
+        <Link
+          href={`/projects/${project.id}`}
+          className="text-sm font-medium text-gray-600 hover:text-gray-900"
+          data-testid="back-to-project"
+        >
+          ← {project.key} — {project.name}
+        </Link>
+      </div>
+
+      {conflict && (
+        <div
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          role="alert"
+          data-testid="conflict-banner"
+        >
+          <span>
+            This issue has been updated by someone else. Reload to see the latest
+            version before making changes.
+          </span>
+          <button
+            type="button"
+            onClick={reload}
+            className="rounded-md border border-amber-400 px-3 py-1 font-medium text-amber-900 hover:bg-amber-100"
+            data-testid="conflict-reload"
+          >
+            Reload
+          </button>
+        </div>
+      )}
+
+      {actionError && (
+        <p className="mb-4 text-sm text-red-600" role="alert" data-testid="action-error">
+          {actionError}
+        </p>
+      )}
+
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold text-gray-900">{issue.title}</h1>
+            <span
+              className={`rounded px-2 py-0.5 text-xs font-medium ${
+                issue.status === 'OPEN'
+                  ? 'bg-green-100 text-green-700'
+                  : 'bg-gray-100 text-gray-600'
+              }`}
+              data-testid="issue-state-badge"
+            >
+              {issue.status === 'OPEN' ? 'Open' : 'Closed'}
+            </span>
+            {issue.status === 'CLOSED' && issue.closeReason && (
+              <span
+                className="rounded bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-700"
+                data-testid="issue-close-reason"
+              >
+                {CLOSE_REASONS.find((r) => r.value === issue.closeReason)?.label ??
+                  issue.closeReason}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-gray-500">
+            {displayName(issue.createdById)} opened this issue ·{' '}
+            {formatTime(issue.createdAt)} · updated {formatTime(issue.updatedAt)}
+          </p>
+        </div>
+
+        {isMember && (
+          <div className="flex items-center gap-3">
+            {issue.status === 'OPEN' ? (
+              <button
+                type="button"
+                onClick={() => setShowCloseReason((v) => !v)}
+                disabled={savingState}
+                className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                data-testid="close-issue-button"
+              >
+                Close issue…
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  void reopenIssue();
+                }}
+                disabled={savingState}
+                className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
+                data-testid="reopen-issue-button"
+              >
+                {savingState ? 'Reopening…' : 'Reopen issue'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {isMember && showCloseReason && issue.status === 'OPEN' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void closeIssue();
+          }}
+          className="mb-6 space-y-3 rounded-lg border border-gray-200 bg-white p-4"
+          data-testid="close-reason-form"
+        >
+          <p className="text-sm font-medium text-gray-700">Reason for closing</p>
+          <div className="flex flex-wrap gap-4">
+            {CLOSE_REASONS.map((option) => (
+              <label key={option.value} className="flex items-center gap-1.5 text-sm">
+                <input
+                  type="radio"
+                  name="closeReason"
+                  value={option.value}
+                  checked={closeReason === option.value}
+                  onChange={() => setCloseReason(option.value)}
+                />
+                {option.label}
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={savingState}
+              className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
+              data-testid="confirm-close-issue"
+            >
+              {savingState ? 'Closing…' : 'Close as'} {closeReason.toLowerCase()}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCloseReason(false)}
+              className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="grid gap-6 md:grid-cols-3">
+        <section
+          className="md:col-span-2 rounded-lg border border-gray-200 bg-white p-6"
+          data-testid="issue-description"
+        >
+          <h2 className="mb-3 text-base font-semibold text-gray-900">Description</h2>
+          {issue.description ? (
+            <p className="whitespace-pre-wrap text-sm text-gray-700">
+              {issue.description}
+            </p>
+          ) : (
+            <p className="text-sm text-gray-400">No description provided.</p>
+          )}
+        </section>
+
+        <section className="rounded-lg border border-gray-200 bg-white p-6 text-sm">
+          <h2 className="mb-3 text-base font-semibold text-gray-900">Details</h2>
+          <dl className="space-y-3">
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-gray-400">
+                Assignee
+              </dt>
+              <dd className="mt-0.5">
+                {isMember ? (
+                  <select
+                    value={issue.assigneeId ?? ''}
+                    onChange={(e) => {
+                      void changeAssignee(e.target.value || null);
+                    }}
+                    disabled={savingAssignee}
+                    className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                    data-testid="assignee-select"
+                  >
+                    <option value="">Unassigned</option>
+                    {members.map((m) => (
+                      <option key={m.userId} value={m.userId}>
+                        {m.displayName}
+                      </option>
+                    ))}
+                  </select>
+                ) : issue.assigneeId ? (
+                  displayName(issue.assigneeId)
+                ) : (
+                  <span className="text-gray-400">Unassigned</span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-gray-400">
+                Reporter
+              </dt>
+              <dd className="mt-0.5">{displayName(issue.createdById)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-gray-400">
+                Project
+              </dt>
+              <dd className="mt-0.5">
+                <Link
+                  href={`/projects/${project.id}`}
+                  className="font-medium text-gray-700 hover:text-gray-900"
+                >
+                  {project.key} — {project.name}
+                </Link>
+              </dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+
+      <section className="mt-6" data-testid="issue-comments">
+        <h2 className="mb-3 text-base font-semibold text-gray-900">
+          Comments ({comments.length})
+        </h2>
+
+        {comments.length === 0 ? (
+          <EmptyState title="No comments yet" description="Be the first to comment." />
+        ) : (
+          <ul className="space-y-3">
+            {comments.map((comment) => (
+              <li
+                key={comment.id}
+                className="rounded-lg border border-gray-200 bg-white p-4"
+                data-testid={`comment-${comment.id}`}
+              >
+                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                  <span className="font-medium text-gray-700">
+                    {displayName(comment.authorId)}
+                  </span>
+                  <span>{formatTime(comment.createdAt)}</span>
+                  {comment.mentions.length > 0 && (
+                    <span className="flex gap-1">
+                      {comment.mentions.map((mention) => (
+                        <span
+                          key={`${comment.id}-${mention.userId}`}
+                          className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700"
+                          data-testid={`mention-${comment.id}-${mention.userId}`}
+                        >
+                          @{mention.displayName}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </div>
+                <p className="whitespace-pre-wrap text-sm text-gray-700">
+                  {comment.content}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {isMember && (
+          <form
+            onSubmit={handleSubmitComment}
+            className="mt-4 space-y-2"
+            noValidate
+            data-testid="comment-form"
+          >
+            <textarea
+              rows={3}
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              disabled={submittingComment}
+              placeholder="Write a comment… (@mention project members)"
+              aria-label="New comment"
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-gray-500 focus:outline-none"
+            />
+            {commentError && (
+              <p className="text-sm text-red-600" role="alert" data-testid="comment-error">
+                {commentError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={submittingComment}
+              className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
+              data-testid="submit-comment"
+            >
+              {submittingComment ? 'Posting…' : 'Comment'}
+            </button>
+          </form>
+        )}
+      </section>
+    </div>
+  );
+}

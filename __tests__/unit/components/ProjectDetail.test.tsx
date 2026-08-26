@@ -148,7 +148,7 @@ describe('ProjectDetail', () => {
     renderDetail();
 
     const issuesLink = await screen.findByTestId('view-issues-link');
-    expect(issuesLink).toHaveAttribute('href', '/issues?projectId=project-1');
+    expect(issuesLink).toHaveAttribute('href', '/projects/project-1/issues');
   });
 
   it('lets the owner archive the project and reflects the new state', async () => {

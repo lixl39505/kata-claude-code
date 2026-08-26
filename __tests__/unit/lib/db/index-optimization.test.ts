@@ -48,6 +48,16 @@ describe('Database Index Optimization', () => {
       const schema = fs.readFileSync(schemaPath, 'utf-8');
       db.exec(schema);
     }
+
+    // Apply the archived-column migration so the projects table matches the db layer
+    const archivedMigrationPath = path.join(
+      process.cwd(),
+      'lib',
+      'db',
+      'migrations',
+      '008_add_project_archived.sql'
+    );
+    db.exec(fs.readFileSync(archivedMigrationPath, 'utf-8'));
   });
 
   afterEach(() => {

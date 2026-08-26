@@ -36,6 +36,7 @@ describe('Project Members Database Layer', () => {
         name TEXT NOT NULL,
         key TEXT NOT NULL,
         description TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
@@ -76,8 +77,8 @@ describe('Project Members Database Layer', () => {
       INSERT INTO users VALUES ('user2', 'user2@example.com', 'hash', 'User Two', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
       INSERT INTO users VALUES ('user3', 'user3@example.com', 'hash', 'User Three', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
 
-      INSERT INTO projects VALUES ('project1', 'user1', 'Project One', 'PROJ1', 'Description', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
-      INSERT INTO projects VALUES ('project2', 'user1', 'Project Two', 'PROJ2', 'Description', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
+      INSERT INTO projects (id, owner_id, name, key, description, created_at, updated_at) VALUES ('project1', 'user1', 'Project One', 'PROJ1', 'Description', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
+      INSERT INTO projects (id, owner_id, name, key, description, created_at, updated_at) VALUES ('project2', 'user1', 'Project Two', 'PROJ2', 'Description', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
 
       INSERT INTO project_members VALUES ('member1', 'project1', 'user1', 'OWNER', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
       INSERT INTO project_members VALUES ('member2', 'project1', 'user2', 'MEMBER', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');

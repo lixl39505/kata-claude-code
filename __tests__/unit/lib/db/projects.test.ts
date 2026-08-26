@@ -4,6 +4,7 @@ import {
   findProjectById,
   findProjectsByOwnerId,
   findProjectByOwnerAndKey,
+  setProjectArchived,
 } from '@/lib/db/projects';
 import { createUser } from '@/lib/db/users';
 import { createTestDb } from '../../../test-helpers';
@@ -44,6 +45,7 @@ describe('Project Database Operations', () => {
       expect(project.name).toBe(projectData.name);
       expect(project.key).toBe(projectData.key);
       expect(project.description).toBe(projectData.description);
+      expect(project.archived).toBe(false);
       expect(project.createdAt).toBeDefined();
       expect(project.updatedAt).toBeDefined();
     });
@@ -279,6 +281,71 @@ describe('Project Database Operations', () => {
           description: 'Duplicate key',
         });
       }).toThrow();
+    });
+  });
+
+  describe('setProjectArchived', () => {
+    it('should mark an existing project as archived and update updatedAt', () => {
+      const user = createTestUser();
+      const created = createProject(db, {
+        ownerId: user.id,
+        name: 'Test Project',
+        key: 'TEST',
+        description: 'A test project',
+      });
+
+      const startTime = Date.now();
+      while (Date.now() - startTime < 2) {
+        // Wait to ensure a different timestamp
+      }
+
+      const archived = setProjectArchived(db, created.id);
+
+      expect(archived).not.toBeNull();
+      expect(archived?.id).toBe(created.id);
+      expect(archived?.archived).toBe(true);
+      expect(Boolean(archived && archived.updatedAt >= created.updatedAt)).toBe(true);
+
+      const found = findProjectById(db, created.id);
+      expect(found?.archived).toBe(true);
+    });
+
+    it('should return null when project does not exist', () => {
+      const result = setProjectArchived(db, 'non-existent-id');
+      expect(result).toBeNull();
+    });
+  });
+
+  describe('archived flag on reads', () => {
+    it('should expose archived as boolean in findProjectsByOwnerId', () => {
+      const user = createTestUser();
+      const project = createProject(db, {
+        ownerId: user.id,
+        name: 'Test Project',
+        key: 'TEST',
+        description: null,
+      });
+      setProjectArchived(db, project.id);
+
+      const projects = findProjectsByOwnerId(db, user.id);
+
+      expect(projects).toHaveLength(1);
+      expect(projects[0].archived).toBe(true);
+    });
+
+    it('should expose archived as boolean in findProjectByOwnerAndKey', () => {
+      const user = createTestUser();
+      const project = createProject(db, {
+        ownerId: user.id,
+        name: 'Test Project',
+        key: 'TEST',
+        description: null,
+      });
+      setProjectArchived(db, project.id);
+
+      const found = findProjectByOwnerAndKey(db, user.id, 'TEST');
+
+      expect(found?.archived).toBe(true);
     });
   });
 });

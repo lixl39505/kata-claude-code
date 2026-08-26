@@ -4,8 +4,11 @@ import {
   createProject as createProjectDb,
   findProjectById,
   findProjectByOwnerAndKey,
+  setProjectArchived,
 } from '@/lib/db/projects';
 import { addProjectMember as addProjectMemberDb, findProjectIdsByUserId } from '@/lib/db/project-members';
+import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
+import { logInfo, getRequestId } from '@/lib/logger';
 import { requireAuthenticatedUser } from './auth';
 import { ConflictError, NotFoundError, ForbiddenError } from '@/lib/errors';
 import type { CreateProjectInput } from '@/lib/validators/project';
@@ -16,6 +19,7 @@ export interface Project {
   name: string;
   key: string;
   description: string | null;
+  archived: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -97,4 +101,54 @@ export async function getProjectByIdForCurrentUser(projectId: string): Promise<P
   }
 
   return project;
+}
+
+export async function archiveProjectForCurrentUser(projectId: string): Promise<Project> {
+  const db = getDb();
+
+  // Get current user
+  const user = await requireAuthenticatedUser();
+
+  // Find project by ID
+  const project = findProjectById(db, projectId);
+
+  if (!project) {
+    throw new NotFoundError('Project');
+  }
+
+  // Only project owners can archive
+  const { isProjectOwner } = await import('./project-members');
+  if (!isProjectOwner(projectId, user.id)) {
+    throw new ForbiddenError('Only project owners can archive a project');
+  }
+
+  // Idempotent: archiving an already archived project succeeds without side effects
+  if (project.archived) {
+    return project;
+  }
+
+  // Archive and write the audit log in the same transaction
+  const updated = executeInTransactionAsync(db, (txnDb) => {
+    const archivedProject = setProjectArchived(txnDb, projectId);
+
+    if (!archivedProject) {
+      throw new Error('Failed to archive project');
+    }
+
+    createIssueAuditLog(txnDb, {
+      projectId,
+      actorId: user.id,
+      action: 'PROJECT_ARCHIVED',
+    });
+
+    return archivedProject;
+  });
+
+  logInfo('Project archived', {
+    projectId,
+    actorUserId: user.id,
+    requestId: getRequestId(),
+  });
+
+  return updated;
 }

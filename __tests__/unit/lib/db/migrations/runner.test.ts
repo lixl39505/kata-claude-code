@@ -10,6 +10,8 @@
  */
 
 import Database from 'better-sqlite3';
+import fs from 'fs';
+import path from 'path';
 
 // Mock the logger to avoid noise in tests
 jest.mock('@/lib/logger', () => ({
@@ -44,6 +46,27 @@ function createTestDb(): Database.Database {
   return db;
 }
 
+/**
+ * Apply the base schema (lib/db/schema.sql) to the test database, mirroring
+ * initializeDatabase(). Migrations that actually execute (008+) operate on
+ * tables created by the base schema.
+ */
+function applyBaseSchema(db: Database.Database): void {
+  const schemaPath = path.join(
+    __dirname,
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
+    'lib',
+    'db',
+    'schema.sql'
+  );
+  const schema = fs.readFileSync(schemaPath, 'utf-8');
+  db.exec(schema);
+}
+
 describe('Migration Runner Integration', () => {
   beforeEach(() => {
     testDb = createTestDb();
@@ -68,16 +91,7 @@ describe('Migration Runner Integration', () => {
       } = require('@/lib/db/migrations/tracking');
 
       // Create basic schema tables first (simulating existing database)
-      testDb!.exec(`
-        CREATE TABLE IF NOT EXISTS users (
-          id TEXT PRIMARY KEY,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          name TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-      `);
+      applyBaseSchema(testDb!);
 
       // Initialize migration tracking table
       initializeMigrationTracking();
@@ -107,16 +121,7 @@ describe('Migration Runner Integration', () => {
       } = require('@/lib/db/migrations/tracking');
 
       // Create basic schema tables
-      testDb!.exec(`
-        CREATE TABLE IF NOT EXISTS users (
-          id TEXT PRIMARY KEY,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          name TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-      `);
+      applyBaseSchema(testDb!);
 
       // Initialize migration tracking table
       initializeMigrationTracking();
@@ -148,16 +153,7 @@ describe('Migration Runner Integration', () => {
       } = require('@/lib/db/migrations/tracking');
 
       // Create basic schema tables
-      testDb!.exec(`
-        CREATE TABLE IF NOT EXISTS users (
-          id TEXT PRIMARY KEY,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          name TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-      `);
+      applyBaseSchema(testDb!);
 
       // Initialize migration tracking table
       initializeMigrationTracking();
@@ -186,16 +182,7 @@ describe('Migration Runner Integration', () => {
       } = require('@/lib/db/migrations/tracking');
 
       // Create basic schema tables
-      testDb!.exec(`
-        CREATE TABLE IF NOT EXISTS users (
-          id TEXT PRIMARY KEY,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          name TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-      `);
+      applyBaseSchema(testDb!);
 
       // Initialize migration tracking table
       initializeMigrationTracking();
@@ -223,16 +210,7 @@ describe('Migration Runner Integration', () => {
       } = require('@/lib/db/migrations/tracking');
 
       // Create basic schema tables
-      testDb!.exec(`
-        CREATE TABLE IF NOT EXISTS users (
-          id TEXT PRIMARY KEY,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          name TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-      `);
+      applyBaseSchema(testDb!);
 
       // Initialize migration tracking table
       initializeMigrationTracking();
@@ -268,16 +246,7 @@ describe('Migration Runner Integration', () => {
       } = require('@/lib/db/migrations/tracking');
 
       // Create basic schema tables
-      testDb!.exec(`
-        CREATE TABLE IF NOT EXISTS users (
-          id TEXT PRIMARY KEY,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          name TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-      `);
+      applyBaseSchema(testDb!);
 
       // Initialize migration tracking table
       initializeMigrationTracking();

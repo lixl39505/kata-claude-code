@@ -30,6 +30,7 @@ describe('Issue Audit Logs Database Operations', () => {
         name TEXT NOT NULL,
         key TEXT NOT NULL,
         description TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY (owner_id) REFERENCES users(id)
       );
 

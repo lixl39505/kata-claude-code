@@ -9,7 +9,8 @@ export type AuditLogAction =
   | 'ISSUE_DESCRIPTION_CHANGED'
   | 'PROJECT_MEMBER_ADDED'
   | 'PROJECT_MEMBER_REMOVED'
-  | 'ISSUE_COMMENT_DELETED';
+  | 'ISSUE_COMMENT_DELETED'
+  | 'PROJECT_ARCHIVED';
 
 export interface IssueAuditLog {
   id: string;

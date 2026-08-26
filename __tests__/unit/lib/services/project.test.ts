@@ -2,6 +2,7 @@ import {
   createProject,
   listProjectsForCurrentUser,
   getProjectByIdForCurrentUser,
+  archiveProjectForCurrentUser,
 } from '@/lib/services/project';
 import { getDb } from '@/lib/db';
 import {
@@ -33,12 +34,23 @@ jest.mock('@/lib/db/projects', () => ({
   findProjectById: jest.fn(),
   findProjectsByOwnerId: jest.fn(),
   findProjectByOwnerAndKey: jest.fn(),
+  setProjectArchived: jest.fn(),
 }));
 
 jest.mock('@/lib/db/project-members', () => ({
   addProjectMember: jest.fn(),
   findProjectIdsByUserId: jest.fn(() => []),
   isProjectMember: jest.fn(),
+  isProjectOwner: jest.fn(),
+}));
+
+jest.mock('@/lib/db/issue-audit-logs', () => ({
+  createIssueAuditLog: jest.fn(),
+}));
+
+jest.mock('@/lib/logger', () => ({
+  logInfo: jest.fn(),
+  getRequestId: jest.fn(() => 'test-request-id'),
 }));
 
 const mockGetDb = getDb as jest.MockedFunction<typeof getDb>;
@@ -48,14 +60,23 @@ import {
   createProject as createProjectDb,
   findProjectById,
   findProjectByOwnerAndKey,
+  setProjectArchived,
 } from '@/lib/db/projects';
-import { findProjectIdsByUserId, isProjectMember } from '@/lib/db/project-members';
+import {
+  findProjectIdsByUserId,
+  isProjectMember,
+  isProjectOwner,
+} from '@/lib/db/project-members';
+import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 
 const mockCreateProjectDb = createProjectDb as jest.MockedFunction<typeof createProjectDb>;
 const mockFindProjectById = findProjectById as jest.MockedFunction<typeof findProjectById>;
 const mockFindProjectByOwnerAndKey = findProjectByOwnerAndKey as jest.MockedFunction<typeof findProjectByOwnerAndKey>;
 const mockFindProjectIdsByUserId = findProjectIdsByUserId as jest.MockedFunction<typeof findProjectIdsByUserId>;
 const mockIsProjectMember = isProjectMember as jest.MockedFunction<typeof isProjectMember>;
+const mockIsProjectOwner = isProjectOwner as jest.MockedFunction<typeof isProjectOwner>;
+const mockSetProjectArchived = setProjectArchived as jest.MockedFunction<typeof setProjectArchived>;
+const mockCreateIssueAuditLog = createIssueAuditLog as jest.MockedFunction<typeof createIssueAuditLog>;
 
 describe('Project Service', () => {
   const mockUser = {
@@ -72,6 +93,7 @@ describe('Project Service', () => {
     name: 'Test Project',
     key: 'TEST',
     description: 'A test project',
+    archived: false,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };
@@ -254,6 +276,77 @@ describe('Project Service', () => {
 
       await expect(
         getProjectByIdForCurrentUser('project-123')
+      ).rejects.toThrow(UnauthenticatedError);
+    });
+  });
+
+  describe('archiveProjectForCurrentUser', () => {
+    it('should archive project and write audit log for project owner', async () => {
+      const archivedProject = { ...mockProject, archived: true };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindProjectById.mockReturnValue(mockProject);
+      mockIsProjectOwner.mockReturnValue(true);
+      mockSetProjectArchived.mockReturnValue(archivedProject);
+
+      const result = await archiveProjectForCurrentUser('project-123');
+
+      expect(mockRequireAuthenticatedUser).toHaveBeenCalled();
+      expect(mockFindProjectById).toHaveBeenCalledWith(mockDb, 'project-123');
+      expect(mockIsProjectOwner).toHaveBeenCalledWith(mockDb, 'project-123', 'user-123');
+      expect(mockSetProjectArchived).toHaveBeenCalledWith(mockDb, 'project-123');
+      expect(mockCreateIssueAuditLog).toHaveBeenCalledWith(mockDb, {
+        projectId: 'project-123',
+        actorId: 'user-123',
+        action: 'PROJECT_ARCHIVED',
+      });
+      expect(result.archived).toBe(true);
+      expect(result.id).toBe('project-123');
+    });
+
+    it('should throw ForbiddenError when user is not a project owner', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindProjectById.mockReturnValue(mockProject);
+      mockIsProjectOwner.mockReturnValue(false);
+
+      await expect(
+        archiveProjectForCurrentUser('project-123')
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockSetProjectArchived).not.toHaveBeenCalled();
+      expect(mockCreateIssueAuditLog).not.toHaveBeenCalled();
+    });
+
+    it('should throw NotFoundError when project does not exist', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindProjectById.mockReturnValue(null);
+
+      await expect(
+        archiveProjectForCurrentUser('non-existent-id')
+      ).rejects.toThrow(NotFoundError);
+      expect(mockSetProjectArchived).not.toHaveBeenCalled();
+    });
+
+    it('should be idempotent when project is already archived', async () => {
+      const alreadyArchived = { ...mockProject, archived: true };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindProjectById.mockReturnValue(alreadyArchived);
+      mockIsProjectOwner.mockReturnValue(true);
+
+      const result = await archiveProjectForCurrentUser('project-123');
+
+      expect(mockSetProjectArchived).not.toHaveBeenCalled();
+      expect(mockCreateIssueAuditLog).not.toHaveBeenCalled();
+      expect(result).toEqual(alreadyArchived);
+    });
+
+    it('should throw UnauthenticatedError when user is not authenticated', async () => {
+      mockRequireAuthenticatedUser.mockRejectedValue(
+        new UnauthenticatedError()
+      );
+
+      await expect(
+        archiveProjectForCurrentUser('project-123')
       ).rejects.toThrow(UnauthenticatedError);
     });
   });

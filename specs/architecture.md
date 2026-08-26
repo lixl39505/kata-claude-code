@@ -66,18 +66,23 @@
 /app
     /(app)/            # 受保护路由组（客户端守卫）
         layout.tsx     # AuthProvider + AuthGate + AppShell
-        dashboard/ projects/ issues/ notifications/
+        dashboard/ issues/ notifications/
+        projects/      # Project 列表页
+        projects/new   # Project 创建页
+        projects/[id]  # Project 详情页（成员展示 / 归档）
     /login             # 登录页（最小登录表单）
     /page.tsx          # 跳转 /dashboard
 /components
     /auth              # AuthProvider / AuthGate / LoginForm
     /layout            # AppShell / MainNav
     /notifications     # UnreadCountBadge
-    /ui                # LoadingState / ErrorState / EmptyState
+    /projects          # ProjectList / CreateProjectForm / ProjectDetail
+    /ui                # LoadingState / ErrorState / EmptyState / FormField 等表单组件
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
     auth.ts            # fetchCurrentUser / loginUser / logoutUser
     notifications.ts   # fetchUnreadCount
+    projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject
 ```
 
 前端调用边界：
@@ -87,6 +92,7 @@
 - `lib/api/client.ts` 消费后端统一错误结构 `{ code, message, details?, requestId? }`, 非 2xx 一律转为 `ApiClientError`（含 code/status）, 网络失败兜底为 `NETWORK_ERROR`
 - 前端错误展示按 code 映射友好文案, 不得渲染内部错误细节
 - `CurrentUser` 类型与 `/api/auth/me` 实际返回对齐：`{ id, email, name, createdAt, updatedAt }`. 用户级 role（Admin/Member/Viewer）尚未在后端实现, 前端不得虚构；待 RBAC 后端落地后再扩展该类型
+- Project UI 权限控制仅用于交互体验：创建入口对已登录用户可见（后端允许所有已登录用户创建）, 归档操作仅对 Project Owner 可见（由 members 列表推导）, 最终权限由 Service 层校验
 
 认证保护约束：
 
@@ -158,7 +164,7 @@ C3 Component Diagram:
 flowchart TB
     subgraph Web["Web / API 层"]
         AuthAPI["Auth API<br/>register / login / logout / me"]
-        ProjectAPI["Project API<br/>create / list / detail"]
+        ProjectAPI["Project API<br/>create / list / detail / archive"]
         ProjectMemberAPI["Project Member API<br/>add / remove / list"]
         IssueAPI["Issue API<br/>create / list / detail / batch / views"]
         IssueStatsAPI["Issue Stats API<br/>close reason stats / dashboard"]
@@ -312,6 +318,7 @@ flowchart TB
 
 - Project 创建者自动成为 Project Owner
 - Project Owner 可添加/移除 Project Member
+- Project Owner 可归档 Project（幂等, 归档写入审计日志）
 - Project Owner 和 Project Member 可访问该 Project 下的所有资源
 - 非 Project 成员不可访问 Project 下的任何资源
 - Issue assignee 必须是该 Project 的 Member
@@ -355,6 +362,7 @@ flowchart TB
 - PROJECT_MEMBER_ADDED
 - PROJECT_MEMBER_REMOVED
 - ISSUE_COMMENT_DELETED
+- PROJECT_ARCHIVED
 
 规则：
 
@@ -531,8 +539,9 @@ Logger 模块提供结构化日志记录功能，位于 `lib/logger/`：
 - 用于系统认证和权限控制
 
 ### Project (项目)
-- id, name, key, description, ownerId
+- id, name, key, description, ownerId, archived
 - 组织 Issue 的基本单位
+- archived 标记项目归档状态（Project Owner 可归档, 幂等）
 
 ### Issue (问题)
 - id, title, description, status, closeReason, projectId, createdById, assigneeId

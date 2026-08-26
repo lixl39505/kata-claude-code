@@ -32,10 +32,12 @@
 - 健康检查与迁移版本追踪（GET /api/health / 迁移状态检查 / 数据库连接验证 / 无认证访问）
 - 数据库迁移治理（统一 migration 记录表 / 可重复执行机制 / 启动时自动执行 / 事务一致性保护 / 失败回滚与日志）
 - 前端应用壳与主导航（登录后主布局 / Projects·Issues·Notifications·Dashboard 导航 / 当前用户展示 / 退出登录 / 未读通知徽标 / 登录态保护 / 最小登录表单 / 前端 API client 基础封装）
+- Project 归档后端能力（projects.archived 列 / PATCH /api/projects/:id/archive / PROJECT_ARCHIVED 审计 / 幂等归档 / 仅 Project Owner 可归档）
+- Project 前端管理界面（列表 / 创建 / 详情 / 成员展示 / 归档交互 / 权限控制可见操作 / loading / empty / error 状态 / 通用表单组件）
 
 ## 当前任务
 
-- 前端应用壳与主导航（task-030-app-shell-and-navigation）- 已完成
+- Project 前端管理界面（task-031-project-ui）- 已完成
 
 ## 近期待办候选
 
@@ -75,4 +77,5 @@
 - 用户可以使用预设视图查看 Issue ✅
 - 用户可以保存和使用自定义视图 ✅
 - 用户可以通过 UI 登录 / 退出并使用应用壳导航 ✅
+- 用户可以通过 UI 创建 / 查看 / 归档 Project ✅
 - 用户可以查看操作记录（审计日志）

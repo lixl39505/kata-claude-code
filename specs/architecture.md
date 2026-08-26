@@ -79,14 +79,14 @@
 /components
     /auth              # AuthProvider / AuthGate / LoginForm
     /layout            # AppShell / MainNav
-    /notifications     # UnreadCountBadge
+    /notifications     # UnreadCountBadge / NotificationList / unread-sync(窗口事件)
     /projects          # ProjectList / CreateProjectForm / ProjectDetail / ProjectMembers
     /issues            # IssueList / CreateIssueForm / IssueDetail
     /ui                # LoadingState / ErrorState / EmptyState / FormField 等表单组件
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
     auth.ts            # fetchCurrentUser / loginUser / logoutUser
-    notifications.ts   # fetchUnreadCount
+    notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember
     issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment
     users.ts           # fetchUsers（成员候选来源, 不含 passwordHash）
@@ -106,6 +106,8 @@
 - 评论权限为项目成员可读写（Service 层校验 isProjectMember）; UI 展示作者 / 时间 / 内容与 @ mentions, 不做富文本
 - 成员管理 UI 仅对 Project Owner 显示（添加 / 移除）; 候选用户来自 GET /api/users（需登录, Service 层剥离 passwordHash）; 重复添加 / 未关闭 Issue 阻塞 / 最后 Owner 保护等后端错误必须显式展示, 不得静默失败
 - 动态路由 params 在 Next 16 中为 Promise, 所有 route handler 必须使用 `params: Promise<...>` + await（旧式同步解构会得到 undefined 并导致 404）
+- 未读数同步策略：不引入全局状态框架, 使用窗口事件（components/notifications/unread-sync.ts）——已读操作成功后派发, UnreadCountBadge 监听并重新拉取后端真实 count; 失败不派发, 计数不会错误减少
+- 通知跳转约定：MENTION 通知跳转 `/issues/:issueId?projectId=…#comment-<commentId>`, IssueDetail 评论节点携带 `id="comment-<id>"` 锚点并滚动高亮; 目标资源无权限/不存在由 IssueDetail 统一 Forbidden / Not Found 状态兜底, 通知不绕过权限
 
 认证保护约束：
 

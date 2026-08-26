@@ -40,10 +40,11 @@
 - members 路由 Next 16 params 修复（Promise params + 路径参数校验）
 - 前端路由 slug 冲突修复（projects/[id] 与 projects/[projectId] 冲突导致 dev server 无法启动）
 - Project 成员管理前端界面（成员列表 / Owner 添加与移除 / 候选用户下拉 / 重复添加・未关闭 Issue 阻塞・最后 Owner 保护错误提示 / 非 Owner 只读）
+- 通知中心前端界面（通知列表 / 未读已读视觉状态 / 单条・批量・全部已读 / mention 评论锚点跳转 / 窗口事件同步导航未读徽标）
 
 ## 当前任务
 
-- Project 成员管理前端界面（task-033-project-member-ui）- 已完成
+- 通知中心前端界面（task-034-notification-ui）- 已完成
 
 ## 近期待办候选
 

@@ -4,6 +4,7 @@
 
 import { render, screen, waitFor } from '@testing-library/react';
 import { UnreadCountBadge } from '@/components/notifications/UnreadCountBadge';
+import { notifyUnreadChanged } from '@/components/notifications/unread-sync';
 import { installFetchMock, jsonResponse } from '@/__tests__/unit/helpers/fetch-mocks';
 
 describe('UnreadCountBadge', () => {
@@ -56,5 +57,22 @@ describe('UnreadCountBadge', () => {
       expect(fetchMock).toHaveBeenCalledWith('/api/notifications/unread-count', expect.anything())
     );
     expect(container.querySelector('[data-testid="unread-count-badge"]')).toBeNull();
+  });
+
+  it('re-fetches the real count when read state changes elsewhere', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ count: 3 }));
+    fetchMock.mockResolvedValue(jsonResponse({ count: 1 }));
+
+    render(<UnreadCountBadge />);
+
+    expect(await screen.findByTestId('unread-count-badge')).toHaveTextContent('3');
+
+    notifyUnreadChanged();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('unread-count-badge')).toHaveTextContent('1');
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/notifications/unread-count', expect.anything());
   });
 });

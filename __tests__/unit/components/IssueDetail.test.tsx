@@ -335,6 +335,36 @@ describe('IssueDetail', () => {
     expect(await screen.findByText('First issue')).toBeInTheDocument();
   });
 
+  it('exposes a comment anchor id for mention notification deep links', async () => {
+    fetchMock.mockImplementation(mockApi({}));
+
+    renderDetail();
+    await screen.findByText('First issue');
+
+    expect(document.getElementById('comment-comment-1')).not.toBeNull();
+  });
+
+  it('scrolls to and highlights the comment referenced by the URL hash', async () => {
+    const scrollIntoView = jest.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    window.location.hash = '#comment-comment-1';
+
+    try {
+      fetchMock.mockImplementation(mockApi({}));
+      renderDetail();
+
+      await screen.findByText('First issue');
+      await waitFor(() => {
+        expect(scrollIntoView).toHaveBeenCalledWith(
+          expect.objectContaining({ behavior: 'smooth' })
+        );
+      });
+      expect(screen.getByTestId('comment-comment-1').className).toContain('ring-2');
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
   it('posts a comment and appends it to the list', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(

@@ -3,14 +3,27 @@
 /**
  * Unread notification count badge for the navigation.
  * Fetches /api/notifications/unread-count when rendered (authenticated area only).
- * Degrades silently: hidden while loading, on zero count, or on failure.
+ * Re-fetches the real count whenever read state changes elsewhere in the app
+ * (see unread-sync). Degrades silently: hidden while loading, on zero count,
+ * or on failure.
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { fetchUnreadCount } from '@/lib/api/notifications';
+import { UNREAD_SYNC_EVENT } from './unread-sync';
 
 export function UnreadCountBadge() {
   const [count, setCount] = useState<number | null>(null);
+
+  const refresh = useCallback(() => {
+    fetchUnreadCount()
+      .then((value) => {
+        setCount(value);
+      })
+      .catch(() => {
+        // Silent degradation — keep the last known count.
+      });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -27,6 +40,13 @@ export function UnreadCountBadge() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    window.addEventListener(UNREAD_SYNC_EVENT, refresh);
+    return () => {
+      window.removeEventListener(UNREAD_SYNC_EVENT, refresh);
+    };
+  }, [refresh]);
 
   if (count === null || count <= 0) {
     return null;

@@ -70,6 +70,7 @@ export function IssueDetail({
   const [commentText, setCommentText] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     setAttempt((n) => n + 1);
@@ -135,6 +136,26 @@ export function IssueDetail({
       data?.members.find((m) => m.userId === userId)?.displayName ?? 'Unknown user',
     [data]
   );
+
+  // Mention notifications link to /issues/:id?projectId=…#comment-<commentId>:
+  // scroll the target comment into view (and flash it) once the page loads.
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.startsWith('#comment-') || !data) return;
+
+    const commentId = hash.slice('#comment-'.length);
+    if (!data.comments.some((c) => c.id === commentId)) return;
+
+    const element = document.getElementById(`comment-${commentId}`);
+    if (!element) return;
+
+    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedCommentId(commentId);
+    const timer = window.setTimeout(() => setHighlightedCommentId(null), 2000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [data]);
 
   function applyUpdatedIssue(updated: Issue) {
     setData((prev) => (prev ? { ...prev, issue: updated } : prev));
@@ -487,7 +508,12 @@ export function IssueDetail({
             {comments.map((comment) => (
               <li
                 key={comment.id}
-                className="rounded-lg border border-gray-200 bg-white p-4"
+                id={`comment-${comment.id}`}
+                className={`rounded-lg border bg-white p-4 ${
+                  highlightedCommentId === comment.id
+                    ? 'border-blue-400 ring-2 ring-blue-200'
+                    : 'border-gray-200'
+                }`}
                 data-testid={`comment-${comment.id}`}
               >
                 <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">

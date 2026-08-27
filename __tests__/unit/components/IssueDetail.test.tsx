@@ -104,10 +104,21 @@ function makeComment(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function makeAuditLog(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'log-1',
+    action: 'ISSUE_CREATED',
+    actorId: 'user-2',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
 interface ApiOverrides {
   issue?: unknown;
   comments?: unknown;
   members?: unknown;
+  auditLogs?: unknown;
   stateResponse?: unknown;
   stateStatus?: number;
   assigneeResponse?: unknown;
@@ -153,6 +164,13 @@ function mockApi(o: ApiOverrides = {}) {
         );
       }
       return Promise.resolve(jsonResponse(o.comments ?? [makeComment()]));
+    }
+    if (path.startsWith('/api/projects/project-1/issues/issue-1/audit-logs')) {
+      // Default is non-empty so the activity section does not add a second
+      // empty-state alongside the comments empty-state.
+      return Promise.resolve(
+        jsonResponse(o.auditLogs ?? { items: [makeAuditLog()], total: 1 })
+      );
     }
     return Promise.resolve(jsonResponse({}));
   };
@@ -442,5 +460,26 @@ describe('IssueDetail', () => {
     renderDetail();
 
     expect(await screen.findByTestId('error-state')).toHaveTextContent('Failed to load issue');
+  });
+
+  it('renders the read-only activity section below the comments', async () => {
+    fetchMock.mockImplementation(
+      mockApi({
+        auditLogs: {
+          items: [makeAuditLog(), makeAuditLog({ id: 'log-2', action: 'ISSUE_STATUS_CHANGED' })],
+          total: 2,
+        },
+      })
+    );
+
+    renderDetail();
+    await screen.findByText('First issue');
+
+    const section = await screen.findByTestId('issue-activity');
+    expect(section).toHaveTextContent('Bob');
+    expect(screen.getByTestId('activity-log-1')).toHaveTextContent('Created issue');
+    expect(screen.getByTestId('activity-log-2')).toHaveTextContent('Changed issue state');
+    // Read-only: no buttons anywhere in the activity section (2 of 2 loaded)
+    expect(section.querySelectorAll('button')).toHaveLength(0);
   });
 });

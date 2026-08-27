@@ -12,6 +12,7 @@ import {
   createComment,
   batchUpdateIssues,
   fetchDashboardStats,
+  fetchIssueAuditLogs,
   fetchPresetViews,
   fetchPresetViewResults,
   fetchSavedViews,
@@ -271,6 +272,49 @@ describe('issue API client', () => {
 
       await expect(fetchDashboardStats()).rejects.toMatchObject({
         code: 'UNAUTHENTICATED',
+      });
+    });
+  });
+
+  describe('fetchIssueAuditLogs', () => {
+    it('GETs the nested audit-logs endpoint with default pagination', async () => {
+      const body = {
+        items: [
+          {
+            id: 'log-1',
+            action: 'ISSUE_CREATED',
+            actorId: 'user-1',
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        total: 1,
+      };
+      fetchMock.mockResolvedValue(jsonResponse(body));
+
+      const result = await fetchIssueAuditLogs('project-1', 'issue-1');
+
+      expect(result).toEqual(body);
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/projects/project-1/issues/issue-1/audit-logs?limit=20&offset=0');
+      expect(init.method).toBeUndefined();
+    });
+
+    it('passes custom limit/offset through as query params', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ items: [], total: 0 }));
+
+      await fetchIssueAuditLogs('project-1', 'issue-1', { limit: 10, offset: 30 });
+
+      const [path] = calledRequest();
+      expect(path).toBe('/api/projects/project-1/issues/issue-1/audit-logs?limit=10&offset=30');
+    });
+
+    it('propagates forbidden errors for non-members', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'FORBIDDEN', message: 'No access' }, 403)
+      );
+
+      await expect(fetchIssueAuditLogs('project-1', 'issue-1')).rejects.toMatchObject({
+        code: 'FORBIDDEN',
       });
     });
   });

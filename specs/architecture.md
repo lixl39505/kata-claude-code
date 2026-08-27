@@ -83,15 +83,17 @@
     /dashboard         # DashboardView / StatCard / CloseReasonBreakdown
     /notifications     # UnreadCountBadge / NotificationList / unread-sync(窗口事件)
     /projects          # ProjectList / CreateProjectForm / ProjectDetail / ProjectMembers
-    /issues            # IssueList / CreateIssueForm / IssueDetail / IssueViewTabs / IssueBatchBar
+    /issues            # IssueList / CreateIssueForm / IssueDetail / IssueActivity / IssueViewTabs / IssueBatchBar
     /ui                # LoadingState / ErrorState / EmptyState / FormField 等表单组件
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
     auth.ts            # fetchCurrentUser / loginUser / logoutUser
     notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember
-    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment / batchUpdateIssues / fetchDashboardStats / preset・saved view 函数
+    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment / batchUpdateIssues / fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
     users.ts           # fetchUsers（成员候选来源, 不含 passwordHash）
+/lib/ui
+    format.ts          # formatTime 等共享展示格式化工具（单一实现, 组件不得重复定义）
 ```
 
 前端调用边界：
@@ -114,6 +116,7 @@
 - 批量操作约束：后端 `PATCH /api/issues` 事务原子（整体成功/失败）, UI 不得呈现部分成功; 批量关闭固定 closeReason COMPLETED（API 不支持传参, UI 文案明示）; 批量指派要求 assignee 是所有受影响 project 成员, UI 仅在选中项同属单一 project 时提供候选
 - Saved View 保存的是筛选定义（filters 对象）, 不复制 Issue 数据; 使用视图查询时 Issue 权限边界仍然生效
 - Dashboard 前端约束：统计数字必须来自 Dashboard Stats API (`GET /api/issues/stats/dashboard`), 禁止前端拉取全部 Issue 自行聚合; 统计范围保存在 URL query `?projectId=`（与 Issue 列表筛选同一约定）, 范围候选仅来自当前用户可访问 Project 列表; 范围失效（失去权限 / 不存在）时显示统一 Not Found 状态, 不以全 0 误导; closeReason 分布按后端枚举固定顺序展示并对缺失项补 0, 后端返回未知枚举值时原样渲染、不静默修正; closeReason 统计项不提供列表跳转（Issue 查询 API 不支持 closeReason 筛选）; Total / Open / Closed 卡片跳转复用 Issue 列表 URL query（state + projectId）
+- Issue Activity（审计日志）前端约束：Activity 区块为只读系统记录, 与评论区在结构上明确区分（独立 section / 扁平列表, 无写入口）; 数据来自 `GET /api/projects/:projectId/issues/:issueId/audit-logs`, action 文案映射以 `lib/db/issue-audit-logs.ts` 的 AuditLogAction 为准, 未知 action 原样展示原始名称兜底; 操作人名称复用详情页已加载的 members, 解析不到时退化展示 actorId, 不新增用户信息 API; 时间展示统一使用 `lib/ui/format.ts` 的 `formatTime`; 加载更多以 `offset=items.length` 追加并在 `items.length >= total` 后停止; Issue 切换时清理旧 Activity 状态; Activity 仅在详情 ready 后渲染, 无权限由详情页 FORBIDDEN / NOT_FOUND 整页状态兜底（不发起无效加载）
 
 认证保护约束：
 

@@ -280,6 +280,43 @@ export function fetchDashboardStats(projectId?: string): Promise<DashboardStats>
 }
 
 // ---------------------------------------------------------------------------
+// Audit logs (issue activity)
+// ---------------------------------------------------------------------------
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  actorId: string;
+  createdAt: string;
+}
+
+export interface AuditLogListResult {
+  items: AuditLogEntry[];
+  total: number;
+}
+
+/**
+ * List the audit log entries (activity) of a single issue, newest first.
+ * The result is read-only; the API is nested under the project.
+ *
+ * @throws {ApiClientError} UNAUTHENTICATED (401) when not signed in,
+ * NOT_FOUND (404) when the project or issue does not exist,
+ * FORBIDDEN (403) when the user is not a project member
+ */
+export function fetchIssueAuditLogs(
+  projectId: string,
+  issueId: string,
+  params: { limit?: number; offset?: number } = {}
+): Promise<AuditLogListResult> {
+  const query = new URLSearchParams();
+  query.set('limit', String(params.limit ?? PAGE_SIZE));
+  query.set('offset', String(params.offset ?? 0));
+  return apiFetch<AuditLogListResult>(
+    `/api/projects/${projectId}/issues/${issueId}/audit-logs?${query.toString()}`
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Preset views
 // ---------------------------------------------------------------------------
 

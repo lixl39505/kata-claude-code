@@ -19,6 +19,7 @@ import {
   markNotificationsRead,
 } from '@/lib/api/notifications';
 import type { NotificationItem, NotificationListResult } from '@/lib/api/notifications';
+import { formatTime } from '@/lib/ui/format';
 import { notifyUnreadChanged } from './unread-sync';
 
 const PAGE_SIZE = 20;
@@ -39,10 +40,6 @@ function excerpt(text: string | undefined, max = 120): string | null {
   if (!text) return null;
   const normalized = text.replace(/\s+/g, ' ').trim();
   return normalized.length > max ? `${normalized.slice(0, max)}…` : normalized;
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString();
 }
 
 export function NotificationList() {

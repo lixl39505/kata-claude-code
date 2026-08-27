@@ -14,6 +14,7 @@ import type { FormEvent } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { ErrorState, LoadingState, EmptyState } from '@/components/ui/states';
+import { IssueActivity } from './IssueActivity';
 import {
   commentFormSchema,
   createComment,
@@ -26,6 +27,7 @@ import type { CloseReason, CommentWithMentions, Issue } from '@/lib/api/issues';
 import { fetchProject, fetchProjectMembers } from '@/lib/api/projects';
 import type { Project, ProjectMember } from '@/lib/api/projects';
 import { ApiClientError } from '@/lib/api/client';
+import { formatTime } from '@/lib/ui/format';
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
 
@@ -43,10 +45,6 @@ const CLOSE_REASONS: Array<{ value: CloseReason; label: string }> = [
 ];
 
 const ACTION_ERROR = 'The change could not be saved. Please try again.';
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString();
-}
 
 export function IssueDetail({
   projectId,
@@ -134,6 +132,14 @@ export function IssueDetail({
   const displayName = useCallback(
     (userId: string) =>
       data?.members.find((m) => m.userId === userId)?.displayName ?? 'Unknown user',
+    [data]
+  );
+
+  // Audit log actors may have left the project since — fall back to the raw
+  // actor id instead of a misleading "Unknown user".
+  const resolveActorName = useCallback(
+    (actorId: string) =>
+      data?.members.find((m) => m.userId === actorId)?.displayName ?? actorId,
     [data]
   );
 
@@ -575,6 +581,14 @@ export function IssueDetail({
           </form>
         )}
       </section>
+
+      {projectId && (
+        <IssueActivity
+          projectId={projectId}
+          issueId={issueId}
+          resolveActorName={resolveActorName}
+        />
+      )}
     </div>
   );
 }

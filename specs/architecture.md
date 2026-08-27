@@ -85,14 +85,14 @@
     /dashboard         # DashboardView / StatCard / CloseReasonBreakdown
     /notifications     # UnreadCountBadge / NotificationList / unread-sync(窗口事件)
     /projects          # ProjectList / CreateProjectForm / ProjectDetail / ProjectMembers
-    /issues            # IssueList / CreateIssueForm / IssueDetail / IssueActivity / IssueViewTabs / IssueBatchBar
+    /issues            # IssueList / CreateIssueForm / IssueDetail / IssueEditForm / IssueActivity / IssueViewTabs / IssueBatchBar
     /ui                # 共享交互层: states(loading/error/empty, page/inline) / ConfirmDialog / feedback(Toast) / form(FormField・FormSelect・FormTextarea・FormError・required・hideLabel)
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
     auth.ts            # fetchCurrentUser / loginUser / logoutUser（CurrentUser 含 role）
     notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember（成员 name 字段）
-    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment / batchUpdateIssues / fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
+    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssue（title・description 编辑）/ updateIssueState / updateIssueAssignee / fetchComments / createComment / deleteComment / batchUpdateIssues / fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
     users.ts           # fetchUsers（{items,total}, 含 role, 不含 passwordHash）/ updateUserRole
 /lib/ui
     format.ts          # formatTime 等共享展示格式化工具（单一实现, 组件不得重复定义）
@@ -110,7 +110,9 @@
 - 前端权限判断统一使用 `lib/ui/permissions.ts`（系统 role + Project membership 推导）, 仅用于 UI 显隐：Project 创建 / 归档 / 成员管理 / 用户角色管理入口仅对 ADMIN 可见; Issue 状态按钮对 ADMIN 或 assignee 的 MEMBER 可见; VIEWER 隐藏全部业务写入口但保持完整只读能力; 最终鉴权由 Service 层执行, 前端判断不构成安全边界
 - Project UI 权限控制：创建入口与归档 / 成员管理操作仅对 ADMIN 显示; MEMBER / VIEWER 保持完整只读（成员列表可见）
 - Issue UI 权限控制：写操作（创建 / 状态 / 指派 / 评论）对 ADMIN 或项目成员 MEMBER 可见, 非成员访问显示统一 Forbidden 状态; assignee 候选仅来自当前 Project 成员
-- Issue 状态 / assignee 更新走乐观锁（expectedUpdatedAt）, 前端收到 CONFLICT 时提示数据已被其他操作更新并提供重新加载, 不得静默覆盖
+- Issue 编辑（title / description）UI 约束：详情页内联编辑（Edit 按钮 → IssueEditForm 替换只读标题与描述区, 不新增路由）; 入口权限 ADMIN 任意 Issue、MEMBER 仅自己创建的（canWrite 前置）、VIEWER 无; 初始值来自当前 Issue, 取消丢弃本地修改且不发送请求, 校验错误就地展示并保留输入, 成功后以响应刷新本地 Issue（含最新 updatedAt）; CONFLICT 复用共享 conflict banner, 重载后以新 updatedAt 重试; 编辑不触碰 state / closeReason / assignee
+- 评论删除 UI 约束：删除入口按 ADMIN 任意评论、MEMBER 仅自己的（canWrite 前置）、VIEWER 无; 删除走统一 ConfirmDialog（danger, busy 双按钮禁用, 失败错误显示在对话框内且保持打开）; 成功后就地移除评论（mention 级联清理与审计由后端事务保证）; 不提供评论编辑
+- Issue 状态 / assignee / title・description 编辑均走乐观锁（expectedUpdatedAt）, 前端收到 CONFLICT 时提示数据已被其他操作更新并提供重新加载（共享 conflict banner）, 不得静默覆盖; 编辑与删除失败保留用户现场（表单输入保留 / 评论保留）
 - Issue 详情路由 `/issues/:id` 依赖 `?projectId=` 定位（后端无单 ID 查询接口）; 列表筛选状态保存在 URL query, 刷新后可恢复
 - 评论权限：ADMIN 可评论任意 Issue 并删除任意评论; MEMBER 可评论所属 Project 的 Issue 并删除自己的评论; VIEWER 只读（Service 层按 role + membership 校验）; UI 展示作者 / 时间 / 内容与 @ mentions（mention 使用 name）, 不做富文本
 - 成员管理 UI 仅对 ADMIN 显示（添加 / 移除）; 候选用户来自 GET /api/users（需登录, Service 层剥离 passwordHash, 返回 `{ items, total }` 含 role）; 重复添加 / 未关闭 Issue 阻塞 / 最后 Owner 保护等后端错误必须显式展示, 不得静默失败
@@ -393,7 +395,7 @@ Project 成员关系（project_members.role）：
   - 非法转换必须抛出错误
 - 发生冲突必须返回 CONFLICT 错误
 - 禁止静默覆盖
-- API 端点：`PATCH /api/issues/:id` 支持更新 title 和 description
+- API 端点：`PATCH /api/issues/:id` 支持更新 title 和 description, 响应为更新后的完整 Issue（与 state / assignee 端点一致, 前端以此刷新本地数据与最新 updatedAt）
 
 ## 审计日志
 

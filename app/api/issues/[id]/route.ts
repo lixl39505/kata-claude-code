@@ -24,10 +24,10 @@ export async function PATCH(
     // Call service layer to update issue
     const updatedIssue = await updateIssueService(projectId, issueId, validatedData);
 
-    return NextResponse.json({
-      success: true,
-      data: updatedIssue,
-    });
+    // Return the persisted issue directly (same contract as the state /
+    // assignee endpoints) so clients can refresh their local copy and
+    // optimistic-lock token (updatedAt) in one round trip.
+    return NextResponse.json(updatedIssue);
   } catch (error) {
     return handleApiError(error, 'updateIssue');
   }

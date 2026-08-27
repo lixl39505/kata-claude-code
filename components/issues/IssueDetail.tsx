@@ -4,9 +4,13 @@
  * Issue detail page body.
  *
  * Loads the issue, its comments, the project members (assignee candidates,
- * display names) and the project itself. State / assignee updates pass the
- * issue's updatedAt as expectedUpdatedAt; a CONFLICT response shows a
+ * display names) and the project itself. State / assignee / edit updates pass
+ * the issue's updatedAt as expectedUpdatedAt; a CONFLICT response shows a
  * reloadable banner instead of clobbering the current view.
+ *
+ * Issue editing (title / description) is an inline form replacing the
+ * read-only view; comment deletion goes through the shared ConfirmDialog and
+ * reuses the backend's transactional mention cleanup + audit log.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -15,9 +19,11 @@ import Link from 'next/link';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { ErrorState, LoadingState, EmptyState } from '@/components/ui/states';
 import { IssueActivity } from './IssueActivity';
+import { IssueEditForm } from './IssueEditForm';
 import {
   commentFormSchema,
   createComment,
+  deleteComment,
   fetchComments,
   fetchIssue,
   updateIssueAssignee,
@@ -29,7 +35,13 @@ import type { Project, ProjectMember } from '@/lib/api/projects';
 import { ApiClientError } from '@/lib/api/client';
 import { formatTime } from '@/lib/ui/format';
 import { friendlyApiError } from '@/lib/ui/errors';
-import { canChangeIssueState, canWriteInProject } from '@/lib/ui/permissions';
+import {
+  canChangeIssueState,
+  canDeleteComment,
+  canEditIssue,
+  canWriteInProject,
+} from '@/lib/ui/permissions';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormError, FormTextarea } from '@/components/ui/form';
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
@@ -74,6 +86,15 @@ export function IssueDetail({
   const [submittingComment, setSubmittingComment] = useState(false);
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
 
+  // Inline title / description editing
+  const [isEditing, setIsEditing] = useState(false);
+
+  // Comment deletion (shared ConfirmDialog owns the pending target)
+  const [pendingDeleteComment, setPendingDeleteComment] =
+    useState<CommentWithMentions | null>(null);
+  const [deletingComment, setDeletingComment] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const reload = useCallback(() => {
     setAttempt((n) => n + 1);
   }, []);
@@ -91,6 +112,7 @@ export function IssueDetail({
     setConflict(false);
     setActionError(null);
     setShowCloseReason(false);
+    setIsEditing(false);
 
     Promise.all([
       fetchIssue(projectId, issueId),
@@ -279,6 +301,38 @@ export function IssueDetail({
     }
   }
 
+  async function handleDeleteComment() {
+    if (!pendingDeleteComment || !projectId || deletingComment) return;
+
+    setDeletingComment(true);
+    setDeleteError(null);
+
+    try {
+      await deleteComment(projectId, issueId, pendingDeleteComment.id);
+      // Mentions are cascade-deleted by the backend in the same transaction.
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              comments: prev.comments.filter(
+                (c) => c.id !== pendingDeleteComment.id
+              ),
+            }
+          : prev
+      );
+      setPendingDeleteComment(null);
+    } catch (error) {
+      // Keep the dialog open with the failure — the comment stays in the list.
+      setDeleteError(
+        friendlyApiError(error, 'Failed to delete the comment. Please try again.', {
+          FORBIDDEN: 'You do not have permission to delete this comment.',
+        })
+      );
+    } finally {
+      setDeletingComment(false);
+    }
+  }
+
   if (status === 'loading') {
     return <LoadingState label="Loading issue…" />;
   }
@@ -310,6 +364,10 @@ export function IssueDetail({
   // ADMIN can change any issue's state; MEMBER only issues assigned to them
   // (and only inside projects they can write in)
   const canChangeState = canWrite && canChangeIssueState(user, issue);
+
+  // ADMIN can edit any issue; MEMBER only issues they created
+  // (and only inside projects they can write in)
+  const canEdit = canWrite && canEditIssue(user, issue);
 
   return (
     <div>
@@ -350,10 +408,28 @@ export function IssueDetail({
         </div>
       )}
 
+      {isEditing ? (
+        <section
+          className="mb-6 rounded-lg border border-gray-200 bg-white p-6"
+          data-testid="issue-edit-section"
+        >
+          <h1 className="mb-4 text-base font-semibold text-gray-900">Edit issue</h1>
+          <IssueEditForm
+            issue={issue}
+            onSaved={(updated) => {
+              applyUpdatedIssue(updated);
+              setIsEditing(false);
+            }}
+            onConflict={() => setConflict(true)}
+            onCancel={() => setIsEditing(false)}
+          />
+        </section>
+      ) : (
+      <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold text-gray-900">{issue.title}</h1>
+            <h1 className="text-xl font-semibold text-gray-900" data-testid="issue-title">{issue.title}</h1>
             <span
               className={`rounded px-2 py-0.5 text-xs font-medium ${
                 issue.status === 'OPEN'
@@ -380,31 +456,45 @@ export function IssueDetail({
           </p>
         </div>
 
-        {canChangeState && (
+        {(canEdit || canChangeState) && (
           <div className="flex items-center gap-3">
-            {issue.status === 'OPEN' ? (
-              <button
-                type="button"
-                onClick={() => setShowCloseReason((v) => !v)}
-                disabled={savingState}
-                className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
-                data-testid="close-issue-button"
-              >
-                Close issue…
-              </button>
-            ) : (
+            {canEdit && (
               <button
                 type="button"
                 onClick={() => {
-                  void reopenIssue();
+                  setActionError(null);
+                  setIsEditing(true);
                 }}
-                disabled={savingState}
-                className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
-                data-testid="reopen-issue-button"
+                className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                data-testid="edit-issue-button"
               >
-                {savingState ? 'Reopening…' : 'Reopen issue'}
+                Edit
               </button>
             )}
+            {canChangeState &&
+              (issue.status === 'OPEN' ? (
+                <button
+                  type="button"
+                  onClick={() => setShowCloseReason((v) => !v)}
+                  disabled={savingState}
+                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                  data-testid="close-issue-button"
+                >
+                  Close issue…
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void reopenIssue();
+                  }}
+                  disabled={savingState}
+                  className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  data-testid="reopen-issue-button"
+                >
+                  {savingState ? 'Reopening…' : 'Reopen issue'}
+                </button>
+              ))}
           </div>
         )}
       </div>
@@ -525,6 +615,8 @@ export function IssueDetail({
           </dl>
         </section>
       </div>
+      </>
+      )}
 
       <section className="mt-6" data-testid="issue-comments">
         <h2 className="mb-3 text-base font-semibold text-gray-900">
@@ -568,6 +660,19 @@ export function IssueDetail({
                       ))}
                     </span>
                   )}
+                  {canWrite && canDeleteComment(user, comment) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setPendingDeleteComment(comment);
+                      }}
+                      className="ml-auto rounded-md border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                      data-testid={`delete-comment-${comment.id}`}
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
                 <p className="whitespace-pre-wrap break-words text-sm text-gray-700">
                   {comment.content}
@@ -607,6 +712,34 @@ export function IssueDetail({
           </form>
         )}
       </section>
+
+      <ConfirmDialog
+        open={pendingDeleteComment !== null}
+        title="Delete this comment?"
+        description={
+          pendingDeleteComment ? (
+            <>
+              The comment by{' '}
+              <span className="font-medium">
+                {memberName(pendingDeleteComment.authorId)}
+              </span>{' '}
+              will be permanently removed.
+            </>
+          ) : undefined
+        }
+        confirmLabel="Delete"
+        danger
+        busy={deletingComment}
+        error={deleteError}
+        onConfirm={() => {
+          void handleDeleteComment();
+        }}
+        onCancel={() => {
+          if (deletingComment) return;
+          setPendingDeleteComment(null);
+          setDeleteError(null);
+        }}
+      />
 
       {projectId && (
         <IssueActivity

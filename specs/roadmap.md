@@ -61,4 +61,4 @@ Phase 1–4 全部完成, 系统具备完整闭环能力：
 - 审计与通知
 - 完整前端界面（列表 / 详情 / Dashboard / 通知中心 / 角色管理）
 
-后续仅处理剩余 UI 功能闭环（Issue title / description 编辑 UI、Comment 删除 UI）与必要维护, 不新增超出 Requirements 的业务能力。
+剩余 UI 功能闭环（Issue title / description 编辑 UI、Comment 删除 UI）已完成, 不新增超出 Requirements 的业务能力, 后续进入实际使用、Bug Fix 与按需迭代阶段。

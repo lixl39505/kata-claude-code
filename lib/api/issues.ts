@@ -82,6 +82,13 @@ export interface UpdateIssueAssigneeInput {
   expectedUpdatedAt: string;
 }
 
+export interface UpdateIssueFieldsInput {
+  title?: string;
+  /** Empty descriptions are stored as null (mirrors the backend schema). */
+  description?: string | null;
+  expectedUpdatedAt: string;
+}
+
 export const PAGE_SIZE = 20;
 
 /**
@@ -112,6 +119,24 @@ export const commentFormSchema = z.object({
     .min(1, 'Comment cannot be empty')
     .max(5000, 'Comment must be at most 5000 characters'),
 });
+
+/**
+ * Frontend mirror of the backend updateIssueSchema (title / description edit).
+ * Used for UX only — the backend remains the final source of validation.
+ */
+export const issueEditFormSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Title is required')
+    .max(200, 'Title must be at most 200 characters'),
+  description: z
+    .string()
+    .trim()
+    .max(5000, 'Description must be at most 5000 characters'),
+});
+
+export type IssueEditFormValues = z.infer<typeof issueEditFormSchema>;
 
 function issueFiltersToQuery(filters: IssueFilters): string {
   const params = new URLSearchParams();
@@ -225,6 +250,41 @@ export function createComment(
       body: input,
     }
   );
+}
+
+/**
+ * Delete a comment. ADMIN may delete any comment, MEMBER only their own;
+ * the nested route keeps the backend's transactional mention cleanup and
+ * audit logging.
+ *
+ * @throws {ApiClientError} FORBIDDEN (403) when the caller may not delete it
+ */
+export function deleteComment(
+  projectId: string,
+  issueId: string,
+  commentId: string
+): Promise<{ success: boolean }> {
+  return apiFetch<{ success: boolean }>(
+    `/api/projects/${projectId}/issues/${issueId}/comments/${commentId}`,
+    { method: 'DELETE' }
+  );
+}
+
+/**
+ * Edit an issue's title / description (state, closeReason and assignee are
+ * managed by their dedicated endpoints). ADMIN may edit any issue, MEMBER
+ * only issues they created. Requires expectedUpdatedAt (optimistic locking).
+ *
+ * @throws {ApiClientError} CONFLICT when the issue changed concurrently
+ */
+export function updateIssue(
+  issueId: string,
+  input: UpdateIssueFieldsInput
+): Promise<Issue> {
+  return apiFetch<Issue>(`/api/issues/${issueId}`, {
+    method: 'PATCH',
+    body: input,
+  });
 }
 
 // ---------------------------------------------------------------------------

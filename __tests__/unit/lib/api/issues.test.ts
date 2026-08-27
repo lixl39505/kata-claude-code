@@ -8,8 +8,10 @@ import {
   fetchIssue,
   updateIssueState,
   updateIssueAssignee,
+  updateIssue,
   fetchComments,
   createComment,
+  deleteComment,
   batchUpdateIssues,
   fetchDashboardStats,
   fetchIssueAuditLogs,
@@ -181,6 +183,65 @@ describe('issue API client', () => {
       expect(init.body).toBe(
         JSON.stringify({ assigneeId: null, expectedUpdatedAt: '2026-01-01T00:00:00.000Z' })
       );
+    });
+  });
+
+  describe('updateIssue (title / description)', () => {
+    it('PATCHes /api/issues/:id with fields and expectedUpdatedAt', async () => {
+      const updated = { id: 'issue-1', title: 'New title', updatedAt: '2026-02-01T00:00:00.000Z' };
+      fetchMock.mockResolvedValue(jsonResponse(updated));
+
+      const result = await updateIssue('issue-1', {
+        title: 'New title',
+        description: null,
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/issues/issue-1');
+      expect(init?.method).toBe('PATCH');
+      expect(JSON.parse(init?.body as string)).toEqual({
+        title: 'New title',
+        description: null,
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
+      expect(result).toEqual(updated);
+    });
+
+    it('propagates conflict errors for stale expectedUpdatedAt', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'CONFLICT', message: 'stale' }, 409)
+      );
+
+      await expect(
+        updateIssue('issue-1', {
+          title: 'New title',
+          expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+        })
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+    });
+  });
+
+  describe('deleteComment', () => {
+    it('DELETEs the nested comment endpoint', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ success: true }));
+
+      const result = await deleteComment('project-1', 'issue-1', 'comment-1');
+
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/projects/project-1/issues/issue-1/comments/comment-1');
+      expect(init?.method).toBe('DELETE');
+      expect(result).toEqual({ success: true });
+    });
+
+    it('propagates forbidden errors for comments the user may not delete', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'FORBIDDEN', message: 'no' }, 403)
+      );
+
+      await expect(
+        deleteComment('project-1', 'issue-1', 'comment-1')
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
   });
 

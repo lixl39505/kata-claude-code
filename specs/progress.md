@@ -3,7 +3,7 @@
 ## 当前阶段
 
 - Phase: 全部 Phase 1–4 已完成（Core Foundation / Collaboration / Productivity / Hardening）
-- 当前处于收尾维护阶段：仅处理剩余 UI 功能闭环（Issue 编辑 UI、Comment 删除 UI）
+- 剩余 UI 功能闭环（Issue 编辑 / 评论删除）已完成, 进入实际使用、Bug Fix 与按需迭代阶段
 
 ## 已完成能力
 
@@ -49,19 +49,17 @@
 - 用户级 RBAC 正式落地（系统级 ADMIN / MEMBER / VIEWER 三角色 / 权限规则收敛至 lib/services/permissions.ts 并在 Service 层统一执行 / ADMIN 跨 Project 访问 / MEMBER 项目边界 + assignee 状态变更 + 创建者编辑边界 / VIEWER 全业务写禁止 / 最小角色管理 API PATCH /api/users/:id/role + 最后一名 ADMIN 保护 + USER_ROLE_CHANGED 审计 / 前端 role 接入与权限显隐 / 最小角色管理 UI /admin/users）
 - User 模型统一（id / email / name / role / createdAt / updatedAt; displayName 全链路移除, members・mentions・通知作者统一 name; /api/auth/me 与 /api/users 返回统一模型, /api/users 改为 { items, total } 并包含 role）
 - closeReason 枚举收敛确认（合法值固定 COMPLETED / NOT_PLANNED / DUPLICATE; 历史 OTHER 数据经 migration 010 迁移为 NOT_PLANNED; Zod / TypeScript / API / UI / 测试全部无 OTHER）
+- Issue 剩余核心 UI 功能闭环（title / description 详情页内联编辑 IssueEditForm・权限入口 ADMIN 任意 / MEMBER 创建者 / VIEWER 无・乐观锁与 CONFLICT 共享 banner 重载重试・校验错误保留输入; 评论删除 UI・ConfirmDialog 确认・权限入口 ADMIN 任意 / MEMBER 自己的 / VIEWER 无・失败评论保留; PATCH /api/issues/:id 响应修正为返回完整 Issue）
 
 ## 当前任务
 
-- 用户级 RBAC 与核心模型一致性修复（task-039-rbac-and-core-model-alignment）- 已完成
+- Issue 剩余核心 UI 功能闭环（task-040-remaining-issue-ui-closure）- 已完成
 
 ## 近期待办候选
 
-- Issue title / description 编辑 UI（下一任务）
-- Comment 删除 UI（下一任务）
-- Issue 批量删除（是否需要待定）
-- 外部监控平台接入（Prometheus / Grafana 等）
-- 实时告警系统
-- 性能 profiling（APM 集成）
+- 无新增功能型任务计划：Requirements 中的用户可操作能力均已具备可达 UI
+- 进入实际使用、Bug Fix 与按需迭代阶段
+- 可选增强（按需评估）：Issue 批量删除、外部监控平台接入（Prometheus / Grafana 等）、实时告警系统、性能 profiling（APM 集成）
 
 ## 当前决策
 
@@ -99,3 +97,5 @@
 - 用户可以通过 UI 查看 Issue 操作记录（审计日志 Activity）✅
 - 系统按 ADMIN / MEMBER / VIEWER 执行权限边界（后端 Service 层统一鉴权 + 前端权限显隐）✅
 - ADMIN 可以通过 UI 管理用户角色 ✅
+- 用户可以通过 UI 编辑 Issue 的 title / description（含乐观锁冲突处理）✅
+- ADMIN / 评论作者可以通过 UI 删除评论 ✅

@@ -43,6 +43,34 @@ export function canChangeIssueState(
   return issue.assigneeId === user.id;
 }
 
+/**
+ * Whether the user may edit an issue's title / description.
+ * ADMIN: any issue. MEMBER: only issues they created. VIEWER: never.
+ */
+export function canEditIssue(
+  user: CurrentUser | null,
+  issue: { createdById: string }
+): boolean {
+  if (!user) return false;
+  if (user.role === 'ADMIN') return true;
+  if (user.role === 'VIEWER') return false;
+  return issue.createdById === user.id;
+}
+
+/**
+ * Whether the user may delete a comment.
+ * ADMIN: any comment. MEMBER: only their own. VIEWER: never.
+ */
+export function canDeleteComment(
+  user: CurrentUser | null,
+  comment: { authorId: string }
+): boolean {
+  if (!user) return false;
+  if (user.role === 'ADMIN') return true;
+  if (user.role === 'VIEWER') return false;
+  return comment.authorId === user.id;
+}
+
 export const ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: 'Admin',
   MEMBER: 'Member',

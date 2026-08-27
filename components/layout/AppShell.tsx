@@ -9,6 +9,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { ROLE_LABELS } from '@/lib/ui/permissions';
 import { MainNav } from './MainNav';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -37,8 +38,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {user?.name}
               </span>
               <span className="block text-gray-400" data-testid="current-user-email">
-                {user?.email}
+                {user?.email} · {user ? ROLE_LABELS[user.role] : ''}
               </span>
+            </span>
+            <span
+              className="rounded bg-gray-700 px-1.5 py-0.5 text-xs font-medium text-gray-200"
+              data-testid="current-user-role"
+            >
+              {user ? ROLE_LABELS[user.role] : ''}
             </span>
             <button
               type="button"

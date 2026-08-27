@@ -87,6 +87,21 @@ export function findProjectsByOwnerId(db: Database.Database, ownerId: string): P
   return rows.map((row) => mapProjectRow(row) as Project);
 }
 
+/**
+ * List all projects (newest first). Used by ADMIN users who can see every
+ * project regardless of membership.
+ */
+export function listProjects(db: Database.Database): Project[] {
+  const stmt = db.prepare(`
+    SELECT ${PROJECT_COLUMNS}
+    FROM projects
+    ORDER BY created_at DESC
+  `);
+
+  const rows = stmt.all() as ProjectRow[];
+  return rows.map((row) => mapProjectRow(row) as Project);
+}
+
 export function findProjectByOwnerAndKey(
   db: Database.Database,
   ownerId: string,

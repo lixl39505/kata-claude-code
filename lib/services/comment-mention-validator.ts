@@ -5,7 +5,7 @@ import { ValidationError } from '@/lib/errors';
 
 export interface MentionedUser {
   userId: string;
-  displayName: string;
+  name: string;
 }
 
 /**
@@ -20,12 +20,12 @@ export interface MentionedUser {
  * @param db - The database instance
  * @param projectId - The project ID
  * @param mentionIdentifiers - Array of mention identifiers (email local parts, lowercase)
- * @returns Array of mentioned users with userId and displayName
+ * @returns Array of mentioned users with userId and name
  * @throws {ValidationError} If any mentioned users are not project members
  *
  * @example
  * validateAndResolveMentions(db, 'proj-1', ['john', 'jane'])
- * // Returns: [{ userId: 'user-1', displayName: 'John Doe' }, { userId: 'user-2', displayName: 'Jane Smith' }]
+ * // Returns: [{ userId: 'user-1', name: 'John Doe' }, { userId: 'user-2', name: 'Jane Smith' }]
  *
  * validateAndResolveMentions(db, 'proj-1', ['john', 'nonexistent'])
  * // Throws: ValidationError with details about invalid mentions
@@ -51,7 +51,7 @@ export function validateAndResolveMentions(
     if (localPart) {
       memberMap.set(localPart, {
         userId: member.userId,
-        displayName: member.displayName,
+        name: member.name,
       });
     }
   }

@@ -82,7 +82,7 @@ const members = {
       projectId: 'project-1',
       userId: 'user-1',
       role: 'OWNER',
-      displayName: 'Alice',
+      name: 'Alice',
       email: 'alice@example.com',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -92,7 +92,7 @@ const members = {
       projectId: 'project-1',
       userId: 'user-2',
       role: 'MEMBER',
-      displayName: 'Bob',
+      name: 'Bob',
       email: 'bob@example.com',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -276,6 +276,26 @@ describe('IssueList', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('First issue')).toBeInTheDocument();
+  });
+
+  it('is fully read-only for viewers (no create entry, no batch selection)', async () => {
+    const viewerMe = { ...fakeCurrentUser, role: 'VIEWER' as const };
+    fetchMock.mockImplementation(
+      (path: string, init?: RequestInit) =>
+        path === '/api/auth/me'
+          ? Promise.resolve(jsonResponse(viewerMe))
+          : mockApi({})(path, init)
+    );
+
+    renderList();
+
+    expect(await screen.findByText('First issue')).toBeInTheDocument();
+    expect(screen.queryByTestId('create-issue-link')).toBeNull();
+    expect(screen.queryByTestId('empty-create-issue-link')).toBeNull();
+    expect(screen.queryByTestId('select-all-issues')).toBeNull();
+    expect(screen.queryByTestId(`select-issue-issue-1`)).toBeNull();
+    // Reads still work
+    expect(screen.getByTestId('issue-list-item-issue-1')).toBeInTheDocument();
   });
 
   it('shows the create entry in global mode', async () => {

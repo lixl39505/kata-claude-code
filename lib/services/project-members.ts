@@ -15,36 +15,18 @@ import { findUserById } from '@/lib/db/users';
 import { findProjectById } from '@/lib/db/projects';
 import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 import { requireAuthenticatedUser } from './auth';
+import { requireAdmin, requireProjectAccess } from './permissions';
 import {
   ConflictError,
   NotFoundError,
-  ForbiddenError,
   ValidationError,
 } from '@/lib/errors';
 import type { AddProjectMemberInput } from '@/lib/validators/project-members';
 import { logInfo, getRequestId } from '@/lib/logger';
 
 /**
- * Check if current user is a project owner
- */
-async function requireProjectOwner(projectId: string): Promise<void> {
-  const user = await requireAuthenticatedUser();
-  const db = getDb();
-
-  // Check if project exists
-  const project = findProjectById(db, projectId);
-  if (!project) {
-    throw new NotFoundError('Project');
-  }
-
-  // Check if user is an owner
-  if (!isProjectOwnerDb(db, projectId, user.id)) {
-    throw new ForbiddenError('Only project owners can perform this action');
-  }
-}
-
-/**
- * Check if current user is a project member
+ * Check if current user can access the project (ADMIN or project member).
+ * Replaces the member-only check so ADMIN can read every project's data.
  */
 async function requireProjectMember(projectId: string): Promise<void> {
   const user = await requireAuthenticatedUser();
@@ -56,10 +38,8 @@ async function requireProjectMember(projectId: string): Promise<void> {
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a member
-  if (!isProjectMemberDb(db, projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN bypasses membership; MEMBER / VIEWER must be project members
+  requireProjectAccess(user, projectId);
 }
 
 /**
@@ -78,10 +58,8 @@ export async function addProjectMember(
     throw new NotFoundError('Project');
   }
 
-  // Check if current user is an owner
-  if (!isProjectOwnerDb(db, projectId, currentUser.id)) {
-    throw new ForbiddenError('Only project owners can add members');
-  }
+  // Only admins manage project membership
+  requireAdmin(currentUser);
 
   // Verify the user to add exists
   const userToAdd = findUserById(db, data.userId);
@@ -147,10 +125,8 @@ export async function removeProjectMember(projectId: string, userId: string): Pr
     throw new NotFoundError('Project');
   }
 
-  // Check if current user is an owner
-  if (!isProjectOwnerDb(db, projectId, currentUser.id)) {
-    throw new ForbiddenError('Only project owners can remove members');
-  }
+  // Only admins manage project membership
+  requireAdmin(currentUser);
 
   // Check if target member exists
   const targetMember = findProjectMember(db, projectId, userId);
@@ -245,11 +221,6 @@ export function isProjectOwner(projectId: string, userId: string): boolean {
 }
 
 /**
- * Require that current user is a project member
+ * Require that the current user can access the project (ADMIN or member).
  */
 export { requireProjectMember };
-
-/**
- * Require that current user is a project owner
- */
-export { requireProjectOwner };

@@ -13,6 +13,9 @@ import { useRouter } from 'next/navigation';
 import { createIssue, createIssueFormSchema } from '@/lib/api/issues';
 import { fetchProjects } from '@/lib/api/projects';
 import type { Project } from '@/lib/api/projects';
+import { useAuth } from '@/components/auth/AuthProvider';
+import { isViewer } from '@/lib/ui/permissions';
+import { ErrorState } from '@/components/ui/states';
 import { FormActions, FormError, FormField, FormSelect, FormTextarea } from '@/components/ui/form';
 import { friendlyApiError } from '@/lib/ui/errors';
 
@@ -22,6 +25,7 @@ type FieldErrors = Partial<Record<'projectId' | 'title' | 'description', string>
 
 export function CreateIssueForm({ initialProjectId }: { initialProjectId?: string }) {
   const router = useRouter();
+  const { user } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [title, setTitle] = useState('');
@@ -93,6 +97,17 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
       );
       setSubmitting(false);
     }
+  }
+
+  // VIEWER is read-only; direct URL access stops here (the backend would
+  // reject the request anyway).
+  if (isViewer(user)) {
+    return (
+      <ErrorState
+        title="No access"
+        description="Viewers cannot create issues."
+      />
+    );
   }
 
   return (

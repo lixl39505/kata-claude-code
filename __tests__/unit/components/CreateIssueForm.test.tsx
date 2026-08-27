@@ -10,6 +10,25 @@ import { installFetchMock, jsonResponse } from '@/__tests__/unit/helpers/fetch-m
 
 const pushMock = jest.fn();
 
+
+// Auth context mock: role is switchable per test via mockAuthRole
+let mockAuthRole: 'ADMIN' | 'MEMBER' | 'VIEWER' = 'MEMBER';
+jest.mock('@/components/auth/AuthProvider', () => ({
+  useAuth: () => ({
+    status: 'authenticated',
+    user: {
+      id: 'user-1',
+      email: 'current@example.com',
+      name: 'Current User',
+      role: mockAuthRole,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    refresh: jest.fn(),
+    signOut: jest.fn(),
+  }),
+}));
+
 jest.mock('next/navigation', () => ({
   usePathname: () => '/issues/new',
   useRouter: () => ({ replace: jest.fn(), push: pushMock }),

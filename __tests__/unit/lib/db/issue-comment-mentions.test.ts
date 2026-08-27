@@ -20,6 +20,7 @@ function createTestDb(): Database.Database {
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
       name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'MEMBER' CHECK (role IN ('ADMIN', 'MEMBER', 'VIEWER')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -109,18 +110,21 @@ describe('Issue Comment Mentions DB Layer', () => {
       user1 = createUser(db, {
         email: 'user1@example.com',
         passwordHash: 'hash1',
+        role: 'MEMBER',
         name: 'User One',
       });
 
       user2 = createUser(db, {
         email: 'user2@example.com',
         passwordHash: 'hash2',
+        role: 'MEMBER',
         name: 'User Two',
       });
 
       user3 = createUser(db, {
         email: 'user3@example.com',
         passwordHash: 'hash3',
+        role: 'MEMBER',
         name: 'User Three',
       });
 
@@ -263,12 +267,14 @@ describe('Issue Comment Mentions DB Layer', () => {
       user1 = createUser(db, {
         email: 'user1@example.com',
         passwordHash: 'hash1',
+        role: 'MEMBER',
         name: 'User One',
       });
 
       user2 = createUser(db, {
         email: 'user2@example.com',
         passwordHash: 'hash2',
+        role: 'MEMBER',
         name: 'User Two',
       });
 
@@ -314,7 +320,7 @@ describe('Issue Comment Mentions DB Layer', () => {
       expect(mentions[0]).toMatchObject({
         commentId: comment1.id,
         mentionedUserId: user2.id,
-        displayName: user2.name,
+        name: user2.name,
         email: user2.email,
       });
     });
@@ -328,6 +334,7 @@ describe('Issue Comment Mentions DB Layer', () => {
       const user3 = createUser(db, {
         email: 'user3@example.com',
         passwordHash: 'hash3',
+        role: 'MEMBER',
         name: 'User Three',
       });
 
@@ -343,7 +350,7 @@ describe('Issue Comment Mentions DB Layer', () => {
       const mentions = findMentionsByCommentId(db, comment1.id);
 
       expect(mentions).toHaveLength(2);
-      const displayNames = mentions.map(m => m.displayName).sort();
+      const displayNames = mentions.map(m => m.name).sort();
       expect(displayNames).toEqual(['User Three', 'User Two']);
     });
 
@@ -377,12 +384,14 @@ describe('Issue Comment Mentions DB Layer', () => {
       user1 = createUser(db, {
         email: 'user1@example.com',
         passwordHash: 'hash1',
+        role: 'MEMBER',
         name: 'User One',
       });
 
       user2 = createUser(db, {
         email: 'user2@example.com',
         passwordHash: 'hash2',
+        role: 'MEMBER',
         name: 'User Two',
       });
 
@@ -452,7 +461,7 @@ describe('Issue Comment Mentions DB Layer', () => {
 
       expect(mentions.length).toBeGreaterThan(0);
       mentions.forEach(mention => {
-        expect(mention.displayName).toBeDefined();
+        expect(mention.name).toBeDefined();
         expect(mention.email).toBeDefined();
       });
     });
@@ -468,6 +477,7 @@ describe('Issue Comment Mentions DB Layer', () => {
       user1 = createUser(db, {
         email: 'user1@example.com',
         passwordHash: 'hash1',
+        role: 'MEMBER',
         name: 'User One',
       });
 

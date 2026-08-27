@@ -2,7 +2,8 @@
 
 ## 当前阶段
 
-- Phase: Collaboration（协作能力）
+- Phase: 全部 Phase 1–4 已完成（Core Foundation / Collaboration / Productivity / Hardening）
+- 当前处于收尾维护阶段：仅处理剩余 UI 功能闭环（Issue 编辑 UI、Comment 删除 UI）
 
 ## 已完成能力
 
@@ -45,13 +46,18 @@
 - Issue Dashboard 前端界面（Total / Open / Closed 统计卡片 / closeReason 分布 / Project 范围切换 / 统计到 Issue 列表跳转 / loading・empty・error 状态）
 - Issue 活动记录前端界面（详情页只读 Activity 区块 / 真实 action 枚举文案映射 / 操作人名称解析与 actorId 退化 / 加载更多 / 共享 formatTime）
 - 前端 UI 一致性与交互反馈收敛（共享错误映射 friendlyApiError / Toast 反馈机制 / ConfirmDialog 替代 window.confirm / 表单 required・字段错误・FormSelect・FormError 统一 / 401 会话过期统一登录处理 / 状态组件 page・inline 变体 / 响应式修复 / 重复提交保护）
+- 用户级 RBAC 正式落地（系统级 ADMIN / MEMBER / VIEWER 三角色 / 权限规则收敛至 lib/services/permissions.ts 并在 Service 层统一执行 / ADMIN 跨 Project 访问 / MEMBER 项目边界 + assignee 状态变更 + 创建者编辑边界 / VIEWER 全业务写禁止 / 最小角色管理 API PATCH /api/users/:id/role + 最后一名 ADMIN 保护 + USER_ROLE_CHANGED 审计 / 前端 role 接入与权限显隐 / 最小角色管理 UI /admin/users）
+- User 模型统一（id / email / name / role / createdAt / updatedAt; displayName 全链路移除, members・mentions・通知作者统一 name; /api/auth/me 与 /api/users 返回统一模型, /api/users 改为 { items, total } 并包含 role）
+- closeReason 枚举收敛确认（合法值固定 COMPLETED / NOT_PLANNED / DUPLICATE; 历史 OTHER 数据经 migration 010 迁移为 NOT_PLANNED; Zod / TypeScript / API / UI / 测试全部无 OTHER）
 
 ## 当前任务
 
-- 前端 UI 一致性与交互反馈收敛（task-038-ui-consistency-and-feedback）- 已完成
+- 用户级 RBAC 与核心模型一致性修复（task-039-rbac-and-core-model-alignment）- 已完成
 
 ## 近期待办候选
 
+- Issue title / description 编辑 UI（下一任务）
+- Comment 删除 UI（下一任务）
 - Issue 批量删除（是否需要待定）
 - 外部监控平台接入（Prometheus / Grafana 等）
 - 实时告警系统
@@ -69,8 +75,8 @@
 ## 风险与待决问题
 
 - 是否需要多用户协作（成员系统）✅ 已实现
-- 是否需要权限模型（RBAC 或简化版）✅ 基础版本已实现
-- 是否需要通知系统
+- 是否需要权限模型（RBAC 或简化版）✅ 用户级 RBAC（ADMIN / MEMBER / VIEWER）已正式实现
+- 是否需要通知系统 ✅ 已实现（mention / assignee 变更 / 未读计数 / 批量已读）
 
 ## 完成判断（MVP）
 
@@ -91,3 +97,5 @@
 - 用户可以通过 UI 创建 / 查看 / 关闭 / 重开 / 指派 / 评论 Issue ✅
 - 用户可以通过 Dashboard 查看 Issue 统计与 closeReason 分布 ✅
 - 用户可以通过 UI 查看 Issue 操作记录（审计日志 Activity）✅
+- 系统按 ADMIN / MEMBER / VIEWER 执行权限边界（后端 Service 层统一鉴权 + 前端权限显隐）✅
+- ADMIN 可以通过 UI 管理用户角色 ✅

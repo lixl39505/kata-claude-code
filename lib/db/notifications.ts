@@ -27,7 +27,7 @@ export interface NotificationWithDetails extends Notification {
   projectKey: string;
   projectName: string;
   commentContent?: string;
-  authorDisplayName?: string;
+  authorName?: string;
 }
 
 // Internal type for raw database results (with isRead as number)
@@ -47,7 +47,7 @@ interface RawNotificationWithDetails extends RawNotification {
   projectKey: string;
   projectName: string;
   commentContent?: string;
-  authorDisplayName?: string;
+  authorName?: string;
 }
 
 export interface NotificationListFilters {
@@ -154,7 +154,7 @@ export function findNotificationsWithFilters(
       p.key as projectKey,
       p.name as projectName,
       ic.content as commentContent,
-      u.name as authorDisplayName
+      u.name as authorName
     FROM notifications n
     JOIN issues i ON n.issue_id = i.id
     JOIN projects p ON n.project_id = p.id

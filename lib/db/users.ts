@@ -1,11 +1,13 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
+import type { UserRole } from '@/lib/validators/auth';
 
 export interface User {
   id: string;
   email: string;
   passwordHash: string;
   name: string;
+  role: UserRole;
   createdAt: string;
   updatedAt: string;
 }
@@ -14,24 +16,36 @@ export interface UserData {
   email: string;
   passwordHash: string;
   name: string;
+  role: UserRole;
 }
+
+const USER_COLUMNS = `
+  id,
+  email,
+  password_hash as passwordHash,
+  name,
+  role,
+  created_at as createdAt,
+  updated_at as updatedAt
+`;
 
 export function createUser(db: Database.Database, data: UserData): User {
   const now = new Date().toISOString();
   const id = randomUUID();
 
   const stmt = db.prepare(`
-    INSERT INTO users (id, email, password_hash, name, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO users (id, email, password_hash, name, role, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
 
-  stmt.run(id, data.email, data.passwordHash, data.name, now, now);
+  stmt.run(id, data.email, data.passwordHash, data.name, data.role, now, now);
 
   return {
     id,
     email: data.email,
     passwordHash: data.passwordHash,
     name: data.name,
+    role: data.role,
     createdAt: now,
     updatedAt: now,
   };
@@ -39,7 +53,7 @@ export function createUser(db: Database.Database, data: UserData): User {
 
 export function findUserByEmail(db: Database.Database, email: string): User | null {
   const stmt = db.prepare(`
-    SELECT id, email, password_hash as passwordHash, name, created_at as createdAt, updated_at as updatedAt
+    SELECT ${USER_COLUMNS}
     FROM users
     WHERE email = ?
   `);
@@ -50,7 +64,7 @@ export function findUserByEmail(db: Database.Database, email: string): User | nu
 
 export function findUserById(db: Database.Database, id: string): User | null {
   const stmt = db.prepare(`
-    SELECT id, email, password_hash as passwordHash, name, created_at as createdAt, updated_at as updatedAt
+    SELECT ${USER_COLUMNS}
     FROM users
     WHERE id = ?
   `);
@@ -65,12 +79,61 @@ export function findUserById(db: Database.Database, id: string): User | null {
  */
 export function listUsers(db: Database.Database): User[] {
   const stmt = db.prepare(`
-    SELECT id, email, password_hash as passwordHash, name, created_at as createdAt, updated_at as updatedAt
+    SELECT ${USER_COLUMNS}
     FROM users
     ORDER BY created_at ASC
   `);
 
   return stmt.all() as User[];
+}
+
+/**
+ * Count users holding a specific role (e.g. how many admins remain).
+ */
+export function countUsersByRole(db: Database.Database, role: UserRole): number {
+  const stmt = db.prepare(`
+    SELECT COUNT(*) as count
+    FROM users
+    WHERE role = ?
+  `);
+
+  const result = stmt.get(role) as { count: number };
+  return result.count;
+}
+
+/**
+ * Count all users. Used by registration to bootstrap the first account
+ * as ADMIN on a fresh system.
+ */
+export function countUsers(db: Database.Database): number {
+  const stmt = db.prepare('SELECT COUNT(*) as count FROM users');
+  const result = stmt.get() as { count: number };
+  return result.count;
+}
+
+/**
+ * Update a user's system role. Returns the updated user or null if not found.
+ */
+export function updateUserRole(
+  db: Database.Database,
+  id: string,
+  role: UserRole
+): User | null {
+  const now = new Date().toISOString();
+
+  const stmt = db.prepare(`
+    UPDATE users
+    SET role = ?, updated_at = ?
+    WHERE id = ?
+  `);
+
+  const result = stmt.run(role, now, id);
+
+  if (result.changes === 0) {
+    return null;
+  }
+
+  return findUserById(db, id);
 }
 
 export function updateUser(
@@ -92,6 +155,10 @@ export function updateUser(
   if (updates.name !== undefined) {
     fields.push('name = ?');
     values.push(updates.name);
+  }
+  if (updates.role !== undefined) {
+    fields.push('role = ?');
+    values.push(updates.role);
   }
 
   if (fields.length === 0) return current;

@@ -162,13 +162,13 @@ describe('Project Members Database Layer', () => {
       expect(members).toHaveLength(2);
       expect(members[0]).toMatchObject({
         userId: 'user1',
-        displayName: 'User One',
+        name: 'User One',
         email: 'user1@example.com',
         role: 'OWNER',
       });
       expect(members[1]).toMatchObject({
         userId: 'user2',
-        displayName: 'User Two',
+        name: 'User Two',
         email: 'user2@example.com',
         role: 'MEMBER',
       });

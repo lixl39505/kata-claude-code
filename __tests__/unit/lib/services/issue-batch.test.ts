@@ -58,6 +58,7 @@ describe('Issue Batch Operations', () => {
     id: 'user-123',
     email: 'test@example.com',
     name: 'Test User',
+    role: 'ADMIN' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };
@@ -106,6 +107,7 @@ describe('Issue Batch Operations', () => {
     email: 'assignee@example.com',
     passwordHash: 'hashed-password',
     name: 'Assignee User',
+    role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };
@@ -291,6 +293,42 @@ describe('Issue Batch Operations', () => {
     });
   });
 
+  describe('batchUpdateIssues - Role rules', () => {
+    it('should reject batch operations from a VIEWER', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
+
+      await expect(
+        batchUpdateIssues({ issueIds: ['issue-1'], state: 'CLOSED' })
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('should reject a MEMBER batch state change on an issue not assigned to them', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'MEMBER' as const });
+      mockFindIssueById.mockReturnValue({
+        ...mockIssue1,
+        assigneeId: 'user-456', // assigned to someone else
+      });
+
+      await expect(
+        batchUpdateIssues({ issueIds: ['issue-1'], state: 'CLOSED' })
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockUpdateIssue).not.toHaveBeenCalled();
+    });
+
+    it('should allow a MEMBER batch state change on issues assigned to them', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'MEMBER' as const });
+      mockFindIssueById.mockReturnValue({ ...mockIssue1, assigneeId: mockUser.id });
+      mockUpdateIssue.mockImplementation((_db, _id, fields) => ({
+        ...mockIssue1,
+        ...fields,
+      }));
+
+      const result = await batchUpdateIssues({ issueIds: ['issue-1'], state: 'CLOSED' });
+
+      expect(result.updatedCount).toBe(1);
+    });
+  });
+
   describe('batchUpdateIssues - Permission Control', () => {
     it('should throw ForbiddenError when user lacks access to issue', async () => {
       const input: BatchUpdateIssuesInput = {
@@ -299,6 +337,7 @@ describe('Issue Batch Operations', () => {
       };
 
       mockFindIssueById.mockReturnValue(mockIssue1);
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'MEMBER' as const });
       mockIsProjectMember.mockReturnValue(false);
 
       await expect(batchUpdateIssues(input)).rejects.toThrow(ForbiddenError);

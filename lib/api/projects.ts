@@ -27,7 +27,7 @@ export interface ProjectMember {
   projectId: string;
   userId: string;
   role: ProjectMemberRole;
-  displayName: string;
+  name: string;
   email: string;
   createdAt: string;
   updatedAt: string;

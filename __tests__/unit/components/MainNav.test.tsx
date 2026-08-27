@@ -2,12 +2,31 @@
  * Tests for the primary navigation (components/layout/MainNav.tsx).
  */
 
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MainNav } from '@/components/layout/MainNav';
 import { installFetchMock, jsonResponse } from '@/__tests__/unit/helpers/fetch-mocks';
 
 let mockPathname = '/';
+
+
+// Auth context mock: role is switchable per test via mockAuthRole
+let mockAuthRole: 'ADMIN' | 'MEMBER' | 'VIEWER' = 'MEMBER';
+jest.mock('@/components/auth/AuthProvider', () => ({
+  useAuth: () => ({
+    status: 'authenticated',
+    user: {
+      id: 'user-1',
+      email: 'current@example.com',
+      name: 'Current User',
+      role: mockAuthRole,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    refresh: jest.fn(),
+    signOut: jest.fn(),
+  }),
+}));
 
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
@@ -42,6 +61,7 @@ describe('MainNav', () => {
     fetchMock = installFetchMock();
     fetchMock.mockResolvedValue(jsonResponse({ count: 0 })); // badge hidden by default
     mockPathname = '/';
+    mockAuthRole = 'MEMBER';
   });
 
   afterEach(() => {
@@ -96,5 +116,25 @@ describe('MainNav', () => {
       .getAllByRole('link')
       .filter((link) => link.getAttribute('aria-current') === 'page');
     expect(activeLinks).toHaveLength(0);
+  });
+  it('shows the admin-only Users entry for admins', () => {
+    mockAuthRole = 'ADMIN';
+    renderNav();
+
+    const adminLink = screen.getByTestId('main-nav-users');
+    expect(adminLink).toHaveAttribute('href', '/admin/users');
+    expect(screen.getByTestId('main-nav-users').textContent).toBe('Users');
+  });
+
+  it('hides the Users entry for members and viewers', () => {
+    mockAuthRole = 'MEMBER';
+    renderNav();
+    expect(screen.queryByTestId('main-nav-users')).toBeNull();
+
+    cleanup();
+
+    mockAuthRole = 'VIEWER';
+    renderNav();
+    expect(screen.queryByTestId('main-nav-users')).toBeNull();
   });
 });

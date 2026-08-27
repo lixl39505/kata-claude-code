@@ -34,6 +34,7 @@ jest.mock('@/lib/db/projects', () => ({
   findProjectById: jest.fn(),
   findProjectsByOwnerId: jest.fn(),
   findProjectByOwnerAndKey: jest.fn(),
+  listProjects: jest.fn(),
   setProjectArchived: jest.fn(),
 }));
 
@@ -60,6 +61,7 @@ import {
   createProject as createProjectDb,
   findProjectById,
   findProjectByOwnerAndKey,
+  listProjects,
   setProjectArchived,
 } from '@/lib/db/projects';
 import {
@@ -72,6 +74,7 @@ import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 const mockCreateProjectDb = createProjectDb as jest.MockedFunction<typeof createProjectDb>;
 const mockFindProjectById = findProjectById as jest.MockedFunction<typeof findProjectById>;
 const mockFindProjectByOwnerAndKey = findProjectByOwnerAndKey as jest.MockedFunction<typeof findProjectByOwnerAndKey>;
+const mockListProjects = listProjects as jest.MockedFunction<typeof listProjects>;
 const mockFindProjectIdsByUserId = findProjectIdsByUserId as jest.MockedFunction<typeof findProjectIdsByUserId>;
 const mockIsProjectMember = isProjectMember as jest.MockedFunction<typeof isProjectMember>;
 const mockIsProjectOwner = isProjectOwner as jest.MockedFunction<typeof isProjectOwner>;
@@ -79,10 +82,20 @@ const mockSetProjectArchived = setProjectArchived as jest.MockedFunction<typeof 
 const mockCreateIssueAuditLog = createIssueAuditLog as jest.MockedFunction<typeof createIssueAuditLog>;
 
 describe('Project Service', () => {
+  const mockAdminUser = {
+    id: 'admin-123',
+    email: 'admin@example.com',
+    name: 'Admin User',
+    role: 'ADMIN' as const,
+    createdAt: '2024-01-01T00:00:00.000Z',
+    updatedAt: '2024-01-01T00:00:00.000Z',
+  };
+
   const mockUser = {
     id: 'user-123',
     email: 'test@example.com',
     name: 'Test User',
+    role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };
@@ -107,28 +120,57 @@ describe('Project Service', () => {
   });
 
   describe('createProject', () => {
-    it('should create project successfully for authenticated user', async () => {
+    it('should create project successfully for an admin', async () => {
       const input: CreateProjectInput = {
         name: 'Test Project',
         key: 'TEST',
         description: 'A test project',
       };
 
-      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectByOwnerAndKey.mockReturnValue(null);
       mockCreateProjectDb.mockReturnValue(mockProject);
 
       const result = await createProject(input);
 
       expect(mockRequireAuthenticatedUser).toHaveBeenCalled();
-      expect(mockFindProjectByOwnerAndKey).toHaveBeenCalledWith(mockDb, 'user-123', 'TEST');
+      expect(mockFindProjectByOwnerAndKey).toHaveBeenCalledWith(mockDb, 'admin-123', 'TEST');
       expect(mockCreateProjectDb).toHaveBeenCalledWith(mockDb, {
-        ownerId: 'user-123',
+        ownerId: 'admin-123',
         name: 'Test Project',
         key: 'TEST',
         description: 'A test project',
       });
       expect(result).toEqual(mockProject);
+    });
+
+    it('should throw ForbiddenError when a MEMBER tries to create a project', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+
+      await expect(
+        createProject({
+          name: 'Test Project',
+          key: 'TEST',
+          description: 'A test project',
+        })
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockCreateProjectDb).not.toHaveBeenCalled();
+    });
+
+    it('should throw ForbiddenError when a VIEWER tries to create a project', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({
+        ...mockUser,
+        role: 'VIEWER' as const,
+      });
+
+      await expect(
+        createProject({
+          name: 'Test Project',
+          key: 'TEST',
+          description: 'A test project',
+        })
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockCreateProjectDb).not.toHaveBeenCalled();
     });
 
     it('should throw UnauthenticatedError when user is not authenticated', async () => {
@@ -152,7 +194,7 @@ describe('Project Service', () => {
         description: 'A test project',
       };
 
-      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectByOwnerAndKey.mockReturnValue(mockProject);
 
       await expect(createProject(input)).rejects.toThrow(ConflictError);
@@ -168,7 +210,7 @@ describe('Project Service', () => {
         description: null,
       };
 
-      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectByOwnerAndKey.mockReturnValue(null);
       mockCreateProjectDb.mockReturnValue({
         ...mockProject,
@@ -178,7 +220,7 @@ describe('Project Service', () => {
       const result = await createProject(input);
 
       expect(mockCreateProjectDb).toHaveBeenCalledWith(mockDb, {
-        ownerId: 'user-123',
+        ownerId: 'admin-123',
         name: 'Test Project',
         key: 'TEST',
         description: null,
@@ -217,6 +259,22 @@ describe('Project Service', () => {
       const result = await listProjectsForCurrentUser();
 
       expect(result).toEqual([]);
+    });
+
+    it('should return every project for an admin (membership not required)', async () => {
+      const allProjects = [
+        mockProject,
+        { ...mockProject, id: 'project-456', key: 'ANOTHER' },
+      ];
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
+      mockListProjects.mockReturnValue(allProjects);
+
+      const result = await listProjectsForCurrentUser();
+
+      expect(mockListProjects).toHaveBeenCalledWith(mockDb);
+      expect(mockFindProjectIdsByUserId).not.toHaveBeenCalled();
+      expect(result).toEqual(allProjects);
     });
 
     it('should throw UnauthenticatedError when user is not authenticated', async () => {
@@ -269,6 +327,18 @@ describe('Project Service', () => {
       ).rejects.toThrow(ForbiddenError);
     });
 
+    it('should return any project for an admin without membership', async () => {
+      const foreignProject = { ...mockProject, ownerId: 'user-999' };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
+      mockFindProjectById.mockReturnValue(foreignProject);
+      mockIsProjectMember.mockReturnValue(false); // not a member — admin bypass
+
+      const result = await getProjectByIdForCurrentUser('project-123');
+
+      expect(result).toEqual(foreignProject);
+    });
+
     it('should throw UnauthenticatedError when user is not authenticated', async () => {
       mockRequireAuthenticatedUser.mockRejectedValue(
         new UnauthenticatedError()
@@ -281,33 +351,31 @@ describe('Project Service', () => {
   });
 
   describe('archiveProjectForCurrentUser', () => {
-    it('should archive project and write audit log for project owner', async () => {
+    it('should archive any project and write audit log for an admin', async () => {
       const archivedProject = { ...mockProject, archived: true };
 
-      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwner.mockReturnValue(true);
       mockSetProjectArchived.mockReturnValue(archivedProject);
 
       const result = await archiveProjectForCurrentUser('project-123');
 
       expect(mockRequireAuthenticatedUser).toHaveBeenCalled();
       expect(mockFindProjectById).toHaveBeenCalledWith(mockDb, 'project-123');
-      expect(mockIsProjectOwner).toHaveBeenCalledWith(mockDb, 'project-123', 'user-123');
       expect(mockSetProjectArchived).toHaveBeenCalledWith(mockDb, 'project-123');
       expect(mockCreateIssueAuditLog).toHaveBeenCalledWith(mockDb, {
         projectId: 'project-123',
-        actorId: 'user-123',
+        actorId: 'admin-123',
         action: 'PROJECT_ARCHIVED',
       });
       expect(result.archived).toBe(true);
       expect(result.id).toBe('project-123');
     });
 
-    it('should throw ForbiddenError when user is not a project owner', async () => {
+    it('should throw ForbiddenError when a MEMBER (even the project owner) tries to archive', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwner.mockReturnValue(false);
+      mockIsProjectOwner.mockReturnValue(true); // still MEMBER at system level
 
       await expect(
         archiveProjectForCurrentUser('project-123')
@@ -316,8 +384,18 @@ describe('Project Service', () => {
       expect(mockCreateIssueAuditLog).not.toHaveBeenCalled();
     });
 
+    it('should throw ForbiddenError when a VIEWER tries to archive', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
+      mockFindProjectById.mockReturnValue(mockProject);
+
+      await expect(
+        archiveProjectForCurrentUser('project-123')
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockSetProjectArchived).not.toHaveBeenCalled();
+    });
+
     it('should throw NotFoundError when project does not exist', async () => {
-      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(null);
 
       await expect(
@@ -329,9 +407,8 @@ describe('Project Service', () => {
     it('should be idempotent when project is already archived', async () => {
       const alreadyArchived = { ...mockProject, archived: true };
 
-      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(alreadyArchived);
-      mockIsProjectOwner.mockReturnValue(true);
 
       const result = await archiveProjectForCurrentUser('project-123');
 

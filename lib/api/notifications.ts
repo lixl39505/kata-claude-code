@@ -24,7 +24,7 @@ export interface NotificationItem {
   projectKey: string;
   projectName: string;
   commentContent?: string;
-  authorDisplayName?: string;
+  authorName?: string;
 }
 
 export interface NotificationListResult {

@@ -7,6 +7,25 @@ import userEvent from '@testing-library/user-event';
 import { ProjectMembers } from '@/components/projects/ProjectMembers';
 import { FeedbackProvider } from '@/components/ui/feedback';
 import type { ProjectMember } from '@/lib/api/projects';
+
+// Auth context mock: role is switchable per test via mockAuthRole
+let mockAuthRole: 'ADMIN' | 'MEMBER' | 'VIEWER' = 'ADMIN';
+jest.mock('@/components/auth/AuthProvider', () => ({
+  useAuth: () => ({
+    status: 'authenticated',
+    user: {
+      id: 'user-1',
+      email: 'current@example.com',
+      name: 'Current User',
+      role: mockAuthRole,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    refresh: jest.fn(),
+    signOut: jest.fn(),
+  }),
+}));
+
 import { installFetchMock, jsonResponse } from '@/__tests__/unit/helpers/fetch-mocks';
 
 function makeMember(overrides: Partial<ProjectMember> = {}): ProjectMember {
@@ -15,7 +34,7 @@ function makeMember(overrides: Partial<ProjectMember> = {}): ProjectMember {
     projectId: 'project-1',
     userId: 'user-1',
     role: 'OWNER',
-    displayName: 'Alice',
+    name: 'Alice',
     email: 'alice@example.com',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -28,7 +47,7 @@ const normalMember = makeMember({
   id: 'member-2',
   userId: 'user-2',
   role: 'MEMBER',
-  displayName: 'Bob',
+  name: 'Bob',
   email: 'bob@example.com',
 });
 
@@ -40,7 +59,7 @@ const users = [
 
 function renderMembers(
   members: ProjectMember[],
-  { isOwner = true, onRefresh = jest.fn() } = {}
+  { canManage = true, onRefresh = jest.fn() } = {}
 ) {
   return {
     onRefresh,
@@ -49,7 +68,7 @@ function renderMembers(
         <ProjectMembers
           projectId="project-1"
           members={members}
-          isOwner={isOwner}
+          canManage={canManage}
           onRefresh={onRefresh}
         />
       </FeedbackProvider>
@@ -63,7 +82,7 @@ describe('ProjectMembers', () => {
   beforeEach(() => {
     fetchMock = installFetchMock();
     fetchMock.mockImplementation((path: string) => {
-      if (path === '/api/users') return Promise.resolve(jsonResponse(users));
+      if (path === '/api/users') return Promise.resolve(jsonResponse({ items: users, total: users.length }));
       return Promise.resolve(jsonResponse({}));
     });
   });
@@ -104,14 +123,14 @@ describe('ProjectMembers', () => {
   it('adds a member and refreshes the list on success', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((path: string, init?: RequestInit) => {
-      if (path === '/api/users') return Promise.resolve(jsonResponse(users));
+      if (path === '/api/users') return Promise.resolve(jsonResponse({ items: users, total: users.length }));
       if (path === '/api/projects/project-1/members' && init?.method === 'POST') {
         return Promise.resolve(
           jsonResponse(
             makeMember({
               id: 'member-3',
               userId: 'user-3',
-              displayName: 'Carol',
+              name: 'Carol',
               email: 'carol@example.com',
             }),
             201
@@ -141,7 +160,7 @@ describe('ProjectMembers', () => {
   it('shows an explicit error when adding a duplicate member', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((path: string, init?: RequestInit) => {
-      if (path === '/api/users') return Promise.resolve(jsonResponse(users));
+      if (path === '/api/users') return Promise.resolve(jsonResponse({ items: users, total: users.length }));
       if (path === '/api/projects/project-1/members' && init?.method === 'POST') {
         return Promise.resolve(
           jsonResponse(
@@ -168,7 +187,7 @@ describe('ProjectMembers', () => {
   it('removes a member after confirmation and refreshes the list', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((path: string, init?: RequestInit) => {
-      if (path === '/api/users') return Promise.resolve(jsonResponse(users));
+      if (path === '/api/users') return Promise.resolve(jsonResponse({ items: users, total: users.length }));
       if (
         path === '/api/projects/project-1/members/user-2' &&
         init?.method === 'DELETE'
@@ -211,7 +230,7 @@ describe('ProjectMembers', () => {
   it('surfaces the backend error when the member still has unclosed issues', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((path: string, init?: RequestInit) => {
-      if (path === '/api/users') return Promise.resolve(jsonResponse(users));
+      if (path === '/api/users') return Promise.resolve(jsonResponse({ items: users, total: users.length }));
       if (init?.method === 'DELETE') {
         return Promise.resolve(
           jsonResponse(
@@ -249,7 +268,7 @@ describe('ProjectMembers', () => {
       id: 'member-3',
       userId: 'user-3',
       role: 'OWNER',
-      displayName: 'Carol',
+      name: 'Carol',
       email: 'carol@example.com',
     });
 
@@ -261,7 +280,7 @@ describe('ProjectMembers', () => {
   });
 
   it('is read-only for non-owners', async () => {
-    renderMembers([ownerMember, normalMember], { isOwner: false });
+    renderMembers([ownerMember, normalMember], { canManage: false });
 
     expect(screen.queryByTestId('add-member-toggle')).toBeNull();
     expect(screen.queryByTestId('remove-member-user-2')).toBeNull();
@@ -278,7 +297,7 @@ describe('ProjectMembers', () => {
       makeMember({
         id: `member-${i}`,
         userId: u.id,
-        displayName: u.name,
+        name: u.name,
         email: u.email,
         role: i === 0 ? 'OWNER' : 'MEMBER',
       })

@@ -43,7 +43,7 @@ export interface IssueListResult {
 
 export interface CommentMention {
   userId: string;
-  displayName: string;
+  name: string;
 }
 
 export interface CommentWithMentions {

@@ -33,8 +33,8 @@ type LoadStatus = 'loading' | 'ready' | 'error';
 
 function typeLine(notification: NotificationItem): string {
   if (notification.type === 'MENTION') {
-    const author = notification.authorDisplayName
-      ? `${notification.authorDisplayName} mentioned you in a comment`
+    const author = notification.authorName
+      ? `${notification.authorName} mentioned you in a comment`
       : 'You were mentioned in a comment';
     return author;
   }

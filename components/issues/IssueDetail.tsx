@@ -29,6 +29,7 @@ import type { Project, ProjectMember } from '@/lib/api/projects';
 import { ApiClientError } from '@/lib/api/client';
 import { formatTime } from '@/lib/ui/format';
 import { friendlyApiError } from '@/lib/ui/errors';
+import { canChangeIssueState, canWriteInProject } from '@/lib/ui/permissions';
 import { FormError, FormTextarea } from '@/components/ui/form';
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
@@ -132,9 +133,15 @@ export function IssueDetail({
     [data, user]
   );
 
-  const displayName = useCallback(
+  // ADMIN can write in any project; MEMBER in their projects; VIEWER never
+  const canWrite = useMemo(
+    () => canWriteInProject(user, isMember),
+    [user, isMember]
+  );
+
+  const memberName = useCallback(
     (userId: string) =>
-      data?.members.find((m) => m.userId === userId)?.displayName ?? 'Unknown user',
+      data?.members.find((m) => m.userId === userId)?.name ?? 'Unknown user',
     [data]
   );
 
@@ -142,7 +149,7 @@ export function IssueDetail({
   // actor id instead of a misleading "Unknown user".
   const resolveActorName = useCallback(
     (actorId: string) =>
-      data?.members.find((m) => m.userId === actorId)?.displayName ?? actorId,
+      data?.members.find((m) => m.userId === actorId)?.name ?? actorId,
     [data]
   );
 
@@ -300,6 +307,10 @@ export function IssueDetail({
 
   const { issue, comments, members, project } = data;
 
+  // ADMIN can change any issue's state; MEMBER only issues assigned to them
+  // (and only inside projects they can write in)
+  const canChangeState = canWrite && canChangeIssueState(user, issue);
+
   return (
     <div>
       <div className="mb-4">
@@ -364,12 +375,12 @@ export function IssueDetail({
             )}
           </div>
           <p className="mt-1 text-xs text-gray-500">
-            {displayName(issue.createdById)} opened this issue ·{' '}
+            {memberName(issue.createdById)} opened this issue ·{' '}
             {formatTime(issue.createdAt)} · updated {formatTime(issue.updatedAt)}
           </p>
         </div>
 
-        {isMember && (
+        {canChangeState && (
           <div className="flex items-center gap-3">
             {issue.status === 'OPEN' ? (
               <button
@@ -398,7 +409,7 @@ export function IssueDetail({
         )}
       </div>
 
-      {isMember && showCloseReason && issue.status === 'OPEN' && (
+      {canChangeState && showCloseReason && issue.status === 'OPEN' && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -465,7 +476,7 @@ export function IssueDetail({
                 Assignee
               </dt>
               <dd className="mt-0.5">
-                {isMember ? (
+                {canWrite ? (
                   <div className="space-y-1">
                     <select
                       value={issue.assigneeId ?? ''}
@@ -479,14 +490,14 @@ export function IssueDetail({
                       <option value="">Unassigned</option>
                       {members.map((m) => (
                         <option key={m.userId} value={m.userId}>
-                          {m.displayName}
+                          {m.name}
                         </option>
                       ))}
                     </select>
                     <FormError error={assigneeError} testId="assignee-error" />
                   </div>
                 ) : issue.assigneeId ? (
-                  displayName(issue.assigneeId)
+                  memberName(issue.assigneeId)
                 ) : (
                   <span className="text-gray-400">Unassigned</span>
                 )}
@@ -496,7 +507,7 @@ export function IssueDetail({
               <dt className="text-xs uppercase tracking-wide text-gray-400">
                 Reporter
               </dt>
-              <dd className="mt-0.5">{displayName(issue.createdById)}</dd>
+              <dd className="mt-0.5">{memberName(issue.createdById)}</dd>
             </div>
             <div>
               <dt className="text-xs uppercase tracking-wide text-gray-400">
@@ -541,7 +552,7 @@ export function IssueDetail({
               >
                 <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                   <span className="font-medium text-gray-700">
-                    {displayName(comment.authorId)}
+                    {memberName(comment.authorId)}
                   </span>
                   <span>{formatTime(comment.createdAt)}</span>
                   {comment.mentions.length > 0 && (
@@ -552,7 +563,7 @@ export function IssueDetail({
                           className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700"
                           data-testid={`mention-${comment.id}-${mention.userId}`}
                         >
-                          @{mention.displayName}
+                          @{mention.name}
                         </span>
                       ))}
                     </span>
@@ -566,7 +577,7 @@ export function IssueDetail({
           </ul>
         )}
 
-        {isMember && (
+        {canWrite && (
           <form
             onSubmit={handleSubmitComment}
             className="mt-4 space-y-2"

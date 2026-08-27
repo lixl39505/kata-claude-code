@@ -2,8 +2,8 @@
 
 /**
  * Project detail page body.
- * Shows project info, read-only member list, an entry to the project's issues,
- * and an archive action for project owners.
+ * Shows project info, the member list, an entry to the project's issues,
+ * and an archive action for admins.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -17,6 +17,7 @@ import { archiveProject, fetchProject, fetchProjectMembers } from '@/lib/api/pro
 import type { Project, ProjectMember } from '@/lib/api/projects';
 import { ApiClientError } from '@/lib/api/client';
 import { friendlyApiError } from '@/lib/ui/errors';
+import { isAdmin } from '@/lib/ui/permissions';
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
 
@@ -84,10 +85,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     }
   }, [projectId]);
 
-  const isOwner = useMemo(
-    () => data?.members.some((m) => m.userId === user?.id && m.role === 'OWNER') ?? false,
-    [data, user]
-  );
+  // Archive and member management are admin-only capabilities
+  const canManage = useMemo(() => isAdmin(user), [user]);
 
   async function handleArchive() {
     if (!data || archiving) return;
@@ -172,7 +171,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           >
             View Issues
           </Link>
-          {isOwner && !project.archived && (
+          {canManage && !project.archived && (
             <button
               type="button"
               onClick={() => {
@@ -192,7 +191,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       <ProjectMembers
         projectId={project.id}
         members={members}
-        isOwner={isOwner}
+        canManage={canManage}
         onRefresh={refreshMembers}
       />
 

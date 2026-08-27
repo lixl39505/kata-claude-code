@@ -2,17 +2,19 @@
  * Auth API client.
  *
  * Mirrors the actual backend contract of /api/auth/* endpoints.
- * Note: /api/auth/me currently returns { id, email, name, createdAt, updatedAt }.
- * There is no user-level role field yet (RBAC not implemented); extend this
- * type once the backend provides it.
+ * /api/auth/me returns the unified User model:
+ * { id, email, name, role, createdAt, updatedAt }.
  */
 
 import { apiFetch } from './client';
+
+export type UserRole = 'ADMIN' | 'MEMBER' | 'VIEWER';
 
 export interface CurrentUser {
   id: string;
   email: string;
   name: string;
+  role: UserRole;
   createdAt: string;
   updatedAt: string;
 }

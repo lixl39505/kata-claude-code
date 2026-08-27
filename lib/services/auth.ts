@@ -3,6 +3,7 @@ import {
   createUser,
   findUserByEmail,
   findUserById,
+  countUsers,
 } from '@/lib/db/users';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import {
@@ -14,22 +15,32 @@ import {
   UnauthenticatedError,
   ConflictError,
 } from '@/lib/errors';
-import type { RegisterInput } from '@/lib/validators/auth';
+import type { RegisterInput, UserRole } from '@/lib/validators/auth';
 import { logInfo, getRequestId } from '@/lib/logger';
+
+export type { UserRole };
 
 export interface User {
   id: string;
   email: string;
   name: string;
+  role: UserRole;
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * The shape returned by requireAuthenticatedUser — the session user enriched
+ * with the system role used for RBAC decisions.
+ */
+export type AuthenticatedUser = User;
 
 function toPublicUser(user: User): User {
   return {
     id: user.id,
     email: user.email,
     name: user.name,
+    role: user.role,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
@@ -47,11 +58,18 @@ export async function register(data: RegisterInput): Promise<User> {
   // Hash password
   const passwordHash = await hashPassword(data.password);
 
+  // Role is server-controlled and never taken from the request:
+  // a brand-new system bootstraps its first account as ADMIN
+  // (fresh databases never run the role migration with existing rows),
+  // everyone afterwards registers as MEMBER.
+  const role: UserRole = countUsers(db) === 0 ? 'ADMIN' : 'MEMBER';
+
   // Create user
   const user = createUser(db, {
     email: data.email,
     passwordHash,
     name: data.name,
+    role,
   });
 
   // Create session
@@ -117,7 +135,7 @@ export async function getCurrentUser(): Promise<User | null> {
   return user ? toPublicUser(user) : null;
 }
 
-export async function requireAuthenticatedUser(): Promise<User> {
+export async function requireAuthenticatedUser(): Promise<AuthenticatedUser> {
   const user = await getCurrentUser();
 
   if (!user) {

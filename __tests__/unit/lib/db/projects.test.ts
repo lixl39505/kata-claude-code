@@ -18,6 +18,7 @@ describe('Project Database Operations', () => {
     const userData: UserData = {
       email: overrides?.email || 'test@example.com',
       passwordHash: overrides?.passwordHash || 'test-hash',
+      role: overrides?.role || 'MEMBER',
       name: overrides?.name || 'Test User',
     };
     return createUser(db, userData);
@@ -130,6 +131,7 @@ describe('Project Database Operations', () => {
       const otherUser = createTestUser({
         email: 'other@example.com',
         passwordHash: 'other-hash',
+        role: 'MEMBER',
         name: 'Other User',
       });
       createProject(db, {
@@ -204,6 +206,7 @@ describe('Project Database Operations', () => {
       const otherUser = createTestUser({
         email: 'other@example.com',
         passwordHash: 'other-hash',
+        role: 'MEMBER',
         name: 'Other User',
       });
       const found = findProjectByOwnerAndKey(db, otherUser.id, 'TEST');
@@ -233,6 +236,7 @@ describe('Project Database Operations', () => {
       const user1 = createTestUser({
         email: 'user1@example.com',
         passwordHash: 'hash1',
+        role: 'MEMBER',
         name: 'User 1',
       });
       const project1 = createProject(db, {
@@ -245,6 +249,7 @@ describe('Project Database Operations', () => {
       const user2 = createTestUser({
         email: 'user2@example.com',
         passwordHash: 'hash2',
+        role: 'MEMBER',
         name: 'User 2',
       });
       const project2 = createProject(db, {

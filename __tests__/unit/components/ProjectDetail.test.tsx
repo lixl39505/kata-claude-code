@@ -56,7 +56,7 @@ function makeMember(overrides: Record<string, unknown> = {}) {
     projectId: 'project-1',
     userId: 'user-1',
     role: 'OWNER',
-    displayName: 'Alice',
+    name: 'Alice',
     email: 'alice@example.com',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -75,10 +75,13 @@ function mockApi(responses: {
   membersStatus?: number;
   archive?: unknown;
   archiveStatus?: number;
+  me?: unknown;
 }) {
   return (path: string, init?: RequestInit): Promise<Response> => {
     if (path === '/api/auth/me') {
-      return Promise.resolve(jsonResponse(fakeCurrentUser));
+      return Promise.resolve(
+        jsonResponse(responses.me ?? { ...fakeCurrentUser, role: 'ADMIN' })
+      );
     }
     if (path === '/api/projects/project-1') {
       return Promise.resolve(
@@ -97,6 +100,9 @@ function mockApi(responses: {
       return Promise.resolve(
         jsonResponse(responses.archive ?? { id: 'project-1', archived: true }, responses.archiveStatus ?? 200)
       );
+    }
+    if (path === '/api/users') {
+      return Promise.resolve(jsonResponse({ items: [], total: 0 }));
     }
     return Promise.resolve(jsonResponse({}));
   };
@@ -127,7 +133,7 @@ describe('ProjectDetail', () => {
   it('renders project info and the member list', async () => {
     fetchMock.mockImplementation(
       mockApi({
-        members: { items: [makeMember(), makeMember({ id: 'member-2', userId: 'user-2', role: 'MEMBER', displayName: 'Bob', email: 'bob@example.com' })], total: 2 },
+        members: { items: [makeMember(), makeMember({ id: 'member-2', userId: 'user-2', role: 'MEMBER', name: 'Bob', email: 'bob@example.com' })], total: 2 },
       })
     );
 
@@ -198,10 +204,11 @@ describe('ProjectDetail', () => {
     expect(screen.queryByTestId('archived-badge')).toBeNull();
   });
 
-  it('hides the archive action for non-owner members', async () => {
+  it('hides the archive action for non-admin members (even project owners)', async () => {
     fetchMock.mockImplementation(
       mockApi({
-        members: { items: [makeMember({ userId: 'user-1', role: 'MEMBER' })], total: 1 },
+        me: fakeCurrentUser, // MEMBER
+        members: { items: [makeMember({ userId: 'user-1', role: 'OWNER' })], total: 1 },
       })
     );
 

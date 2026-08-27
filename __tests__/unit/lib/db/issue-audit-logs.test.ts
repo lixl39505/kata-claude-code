@@ -21,7 +21,8 @@ describe('Issue Audit Logs Database Operations', () => {
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL,
         password_hash TEXT NOT NULL,
-        name TEXT NOT NULL
+        name TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'MEMBER' CHECK (role IN ('ADMIN', 'MEMBER', 'VIEWER'))
       );
 
       CREATE TABLE projects (
@@ -49,19 +50,26 @@ describe('Issue Audit Logs Database Operations', () => {
 
       CREATE TABLE issue_audit_logs (
         id TEXT PRIMARY KEY,
-        issue_id TEXT NOT NULL,
-        project_id TEXT NOT NULL,
+        issue_id TEXT,
+        project_id TEXT,
         actor_id TEXT NOT NULL,
         action TEXT NOT NULL,
         from_status TEXT,
         to_status TEXT,
         from_assignee_id TEXT,
         to_assignee_id TEXT,
+        from_role TEXT,
+        to_role TEXT,
         created_at TEXT NOT NULL,
         FOREIGN KEY (issue_id) REFERENCES issues(id),
         FOREIGN KEY (project_id) REFERENCES projects(id),
         FOREIGN KEY (actor_id) REFERENCES users(id),
-        CHECK (action IN ('ISSUE_CREATED', 'ISSUE_STATUS_CHANGED', 'ISSUE_ASSIGNEE_CHANGED'))
+        CHECK (action IN (
+          'ISSUE_CREATED', 'ISSUE_STATUS_CHANGED', 'ISSUE_ASSIGNEE_CHANGED',
+          'ISSUE_TITLE_CHANGED', 'ISSUE_DESCRIPTION_CHANGED',
+          'PROJECT_MEMBER_ADDED', 'PROJECT_MEMBER_REMOVED',
+          'ISSUE_COMMENT_DELETED', 'PROJECT_ARCHIVED', 'USER_ROLE_CHANGED'
+        ))
       );
     `);
 

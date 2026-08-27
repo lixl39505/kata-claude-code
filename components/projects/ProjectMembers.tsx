@@ -2,7 +2,7 @@
 
 /**
  * Project members section: read-only list for everyone, management controls
- * (add / remove) for project owners. Errors from the backend (duplicate member,
+ * (add / remove) for admins. Errors from the backend (duplicate member,
  * unclosed-issue assignments, last-owner protection) are surfaced explicitly.
  * Removal goes through the shared ConfirmDialog.
  */
@@ -28,7 +28,7 @@ const DEFAULT_ERROR = 'The operation failed. Please try again.';
 const MEMBER_ERROR_OVERRIDES = {
   CONFLICT: 'This user is already a member of the project.',
   VALIDATION_ERROR: (error: { message: string }) => error.message,
-  FORBIDDEN: 'Only project owners can manage members.',
+  FORBIDDEN: 'Only admins can manage members.',
   NOT_FOUND: 'This user or project no longer exists.',
 } as const;
 
@@ -39,12 +39,12 @@ function initials(name: string): string {
 export function ProjectMembers({
   projectId,
   members,
-  isOwner,
+  canManage,
   onRefresh,
 }: {
   projectId: string;
   members: ProjectMember[];
-  isOwner: boolean;
+  canManage: boolean;
   onRefresh: () => Promise<void> | void;
 }) {
   const { showToast } = useFeedback();
@@ -74,12 +74,12 @@ export function ProjectMembers({
   );
 
   useEffect(() => {
-    if (!isOwner) return;
+    if (!canManage) return;
 
     let cancelled = false;
     fetchUsers()
-      .then((items) => {
-        if (!cancelled) setUsers(Array.isArray(items) ? items : []);
+      .then((result) => {
+        if (!cancelled) setUsers(result.items);
       })
       .catch(() => {
         // The add form stays empty; submitting will surface the API error.
@@ -87,7 +87,7 @@ export function ProjectMembers({
     return () => {
       cancelled = true;
     };
-  }, [isOwner]);
+  }, [canManage]);
 
   async function handleAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -142,7 +142,7 @@ export function ProjectMembers({
         <h2 className="text-base font-semibold text-gray-900">
           Members ({members.length})
         </h2>
-        {isOwner && (
+        {canManage && (
           <button
             type="button"
             onClick={() => {
@@ -157,7 +157,7 @@ export function ProjectMembers({
         )}
       </div>
 
-      {isOwner && showAddForm && (
+      {canManage && showAddForm && (
         <form
           onSubmit={handleAdd}
           className="mb-4 space-y-3 rounded-md border border-gray-200 bg-gray-50 p-4"
@@ -205,7 +205,7 @@ export function ProjectMembers({
         <ul className="divide-y divide-gray-100">
           {members.map((member) => {
             const hideRemove =
-              !isOwner || (member.role === 'OWNER' && isLastOwner);
+              !canManage || (member.role === 'OWNER' && isLastOwner);
             return (
               <li
                 key={member.id}
@@ -217,11 +217,11 @@ export function ProjectMembers({
                     aria-hidden="true"
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-200 text-sm font-semibold text-gray-600"
                   >
-                    {initials(member.displayName)}
+                    {initials(member.name)}
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-gray-900">
-                      {member.displayName}
+                      {member.name}
                     </p>
                     <p className="truncate text-sm text-gray-500">{member.email}</p>
                   </div>
@@ -262,7 +262,7 @@ export function ProjectMembers({
         description={
           pendingMember ? (
             <>
-              <span className="font-medium">{pendingMember.displayName}</span> will
+              <span className="font-medium">{pendingMember.name}</span> will
               lose access to this project.
             </>
           ) : undefined

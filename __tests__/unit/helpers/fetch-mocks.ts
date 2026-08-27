@@ -46,6 +46,7 @@ export const fakeCurrentUser = {
   id: 'user-1',
   email: 'alice@example.com',
   name: 'Alice',
+  role: 'MEMBER',
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
-};
+} as const;

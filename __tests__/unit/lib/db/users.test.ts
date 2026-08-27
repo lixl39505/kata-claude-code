@@ -19,6 +19,7 @@ function createTestDb(): Database.Database {
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
       name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'MEMBER' CHECK (role IN ('ADMIN', 'MEMBER', 'VIEWER')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -33,6 +34,7 @@ function createTestUserData(overrides?: Partial<UserData>): UserData {
   return {
     email: overrides?.email || 'test@example.com',
     passwordHash: overrides?.passwordHash || 'test-hash',
+    role: overrides?.role || 'MEMBER',
     name: overrides?.name || 'Test User',
   };
 }
@@ -49,6 +51,7 @@ describe('User Database Operations', () => {
       const userData = createTestUserData({
         email: 'new@example.com',
         passwordHash: 'hash-123',
+        role: 'MEMBER',
         name: 'New User',
       });
 
@@ -156,6 +159,7 @@ describe('User Database Operations', () => {
 
       const updated = updateUser(db, user.id, {
         passwordHash: 'new-hash',
+        role: 'MEMBER',
         name: 'Updated Name',
       });
 

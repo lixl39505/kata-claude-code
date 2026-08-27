@@ -49,15 +49,21 @@ describe('Database Index Optimization', () => {
       db.exec(schema);
     }
 
-    // Apply the archived-column migration so the projects table matches the db layer
-    const archivedMigrationPath = path.join(
-      process.cwd(),
-      'lib',
-      'db',
-      'migrations',
-      '008_add_project_archived.sql'
-    );
-    db.exec(fs.readFileSync(archivedMigrationPath, 'utf-8'));
+    // Apply the archived-column and user-role migrations so the tables match
+    // the db layer
+    for (const migrationFile of [
+      '008_add_project_archived.sql',
+      '009_add_user_role.sql',
+    ]) {
+      const migrationPath = path.join(
+        process.cwd(),
+        'lib',
+        'db',
+        'migrations',
+        migrationFile
+      );
+      db.exec(fs.readFileSync(migrationPath, 'utf-8'));
+    }
   });
 
   afterEach(() => {
@@ -126,6 +132,7 @@ describe('Database Index Optimization', () => {
       const user = createUser(db, {
         email: 'test@example.com',
         passwordHash: 'test-hash',
+        role: 'MEMBER',
         name: 'Test User',
       });
       userId = user.id;
@@ -211,6 +218,7 @@ describe('Database Index Optimization', () => {
       const user = createUser(db, {
         email: 'test@example.com',
         passwordHash: 'test-hash',
+        role: 'MEMBER',
         name: 'Test User',
       });
       userId = user.id;
@@ -305,6 +313,7 @@ describe('Database Index Optimization', () => {
       const user = createUser(db, {
         email: 'test@example.com',
         passwordHash: 'test-hash',
+        role: 'MEMBER',
         name: 'Test User',
       });
       userId = user.id;

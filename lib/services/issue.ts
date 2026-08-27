@@ -13,6 +13,13 @@ import { findUserById } from '@/lib/db/users';
 import { isProjectMember as isProjectMemberDb } from '@/lib/db/project-members';
 import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 import { requireAuthenticatedUser } from './auth';
+import {
+  canAccessProject,
+  isAdmin,
+  readableProjectIds,
+  requireProjectAccess,
+  requireWriteAccess,
+} from './permissions';
 import { createAssigneeChangedNotification } from './notification';
 import { NotFoundError, InvalidStateTransitionError, InternalError, ForbiddenError, ConflictError } from '@/lib/errors';
 import type { CreateIssueInput, IssueState, CloseReason, UpdateIssueStateInput, UpdateIssueAssigneeInput, UpdateIssueInput, IssueFiltersInput, BatchUpdateIssuesInput, PresetViewKey, PresetViewParamsInput, PresetViewDefinition, CloseReasonStatsInput, CloseReasonStatsResult, DashboardStatsInput, DashboardStatsResult } from '@/lib/validators/issue';
@@ -41,16 +48,17 @@ export async function createIssueInProject(
   // Get current user
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user is a member
+  // VIEWER is read-only
+  requireWriteAccess(user);
+
+  // Verify project exists
   const project = findProjectById(db, projectId);
   if (!project) {
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a project member
-  if (!isProjectMemberDb(db, projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN can create issues in any project; MEMBER must be a project member
+  requireProjectAccess(user, projectId);
 
   // Use transaction to ensure atomicity of issue creation and audit logging
   const issue = executeInTransactionAsync(db, (txnDb) => {
@@ -94,16 +102,14 @@ export async function listIssuesForProject(projectId: string): Promise<Issue[]> 
   // Get current user
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user is a member
+  // Verify project exists
   const project = findProjectById(db, projectId);
   if (!project) {
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a project member
-  if (!isProjectMemberDb(db, projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN sees every project; MEMBER / VIEWER must be project members
+  requireProjectAccess(user, projectId);
 
   // List all issues for the project
   const issues = findIssuesByProjectId(db, projectId);
@@ -120,16 +126,14 @@ export async function getIssueByIdForProject(
   // Get current user
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user is a member
+  // Verify project exists
   const project = findProjectById(db, projectId);
   if (!project) {
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a project member
-  if (!isProjectMemberDb(db, projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN sees every project; MEMBER / VIEWER must be project members
+  requireProjectAccess(user, projectId);
 
   // Find issue by ID
   const issue = findIssueById(db, issueId);
@@ -166,10 +170,8 @@ export async function getIssueByIdForUpdate(issueId: string): Promise<Issue & { 
     throw new NotFoundError('Issue');
   }
 
-  // Verify user is a member of the issue's project
-  if (!isProjectMemberDb(db, issue.projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this issue');
-  }
+  // ADMIN accesses every project; MEMBER / VIEWER must be project members
+  requireProjectAccess(user, issue.projectId);
 
   return issue;
 }
@@ -203,16 +205,17 @@ export async function updateIssueState(
   const db = getDb();
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user is a member
+  // VIEWER is read-only
+  requireWriteAccess(user);
+
+  // Verify project exists
   const project = findProjectById(db, projectId);
   if (!project) {
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a project member
-  if (!isProjectMemberDb(db, projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN can update any issue; MEMBER must be a project member
+  requireProjectAccess(user, projectId);
 
   // Find current issue
   const currentIssue = findIssueById(db, issueId);
@@ -223,6 +226,12 @@ export async function updateIssueState(
   // Verify issue belongs to the specified project
   if (currentIssue.projectId !== projectId) {
     throw new NotFoundError('Issue');
+  }
+
+  // MEMBER may only change the state of issues assigned to them
+  // (ADMIN can change any issue's state)
+  if (!isAdmin(user) && currentIssue.assigneeId !== user.id) {
+    throw new ForbiddenError('Only the assignee or an admin can change this issue state');
   }
 
   // Validate state transition
@@ -292,16 +301,17 @@ export async function updateIssueAssignee(
   const db = getDb();
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user is a member
+  // VIEWER is read-only
+  requireWriteAccess(user);
+
+  // Verify project exists
   const project = findProjectById(db, projectId);
   if (!project) {
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a project member
-  if (!isProjectMemberDb(db, projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN can update any issue; MEMBER must be a project member
+  requireProjectAccess(user, projectId);
 
   // Find current issue
   const currentIssue = findIssueById(db, issueId);
@@ -393,16 +403,17 @@ export async function updateIssue(
   const db = getDb();
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user is a member
+  // VIEWER is read-only
+  requireWriteAccess(user);
+
+  // Verify project exists
   const project = findProjectById(db, projectId);
   if (!project) {
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a project member
-  if (!isProjectMemberDb(db, projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN can edit any issue; MEMBER must be a project member
+  requireProjectAccess(user, projectId);
 
   // Find current issue
   const currentIssue = findIssueById(db, issueId);
@@ -413,6 +424,11 @@ export async function updateIssue(
   // Verify issue belongs to the specified project
   if (currentIssue.projectId !== projectId) {
     throw new NotFoundError('Issue');
+  }
+
+  // MEMBER may only edit issues they created (ADMIN can edit any issue)
+  if (!isAdmin(user) && currentIssue.createdById !== user.id) {
+    throw new ForbiddenError('Only the issue creator or an admin can edit this issue');
   }
 
   // Use transaction to ensure atomicity of update and audit logging
@@ -495,12 +511,12 @@ export async function listIssuesWithFilters(
   const limit = filters.limit;
   const offset = filters.offset;
 
-  // Get all projects where user is a member for permission filtering
-  const { findProjectIdsByUserId } = await import('@/lib/db/project-members');
-  const userProjectIds = findProjectIdsByUserId(db, user.id);
+  // ADMIN reads every project (null = no restriction);
+  // MEMBER / VIEWER are restricted to their project memberships
+  const userProjectIds = readableProjectIds(user);
 
   // If user has no projects, return empty result
-  if (userProjectIds.length === 0) {
+  if (userProjectIds !== null && userProjectIds.length === 0) {
     return {
       items: [],
       total: 0,
@@ -516,8 +532,8 @@ export async function listIssuesWithFilters(
   const dbFilters: { projectId?: string; status?: string; assigneeId?: string; projectIds?: string[] } = {};
 
   if (filters.projectId) {
-    // If projectId filter is provided, verify user is a member of that project
-    if (!userProjectIds.includes(filters.projectId)) {
+    // If projectId filter is provided, verify the user can access that project
+    if (!canAccessProject(user, filters.projectId)) {
       // User requested specific project they don't have access to - return empty
       return {
         items: [],
@@ -530,7 +546,7 @@ export async function listIssuesWithFilters(
       };
     }
     dbFilters.projectId = filters.projectId;
-  } else {
+  } else if (userProjectIds !== null) {
     // No projectId filter - restrict to user's projects for permission isolation
     dbFilters.projectIds = userProjectIds;
   }
@@ -573,9 +589,12 @@ export async function batchUpdateIssues(data: BatchUpdateIssuesInput): Promise<{
   const db = getDb();
   const user = await requireAuthenticatedUser();
 
+  // VIEWER is read-only (batch operations are business writes)
+  requireWriteAccess(user);
+
   // Validate all issue IDs exist and user has access to them
   const issuesToUpdate: Issue[] = [];
-  const projectsMap = new Map<string, boolean>(); // Cache project membership checks
+  const projectsMap = new Map<string, boolean>(); // Cache project access checks
 
   for (const issueId of data.issueIds) {
     const issue = findIssueById(db, issueId);
@@ -583,15 +602,21 @@ export async function batchUpdateIssues(data: BatchUpdateIssuesInput): Promise<{
       throw new NotFoundError(`Issue ${issueId} not found`);
     }
 
-    // Check if user is a member of the project (use cache if available)
+    // ADMIN can update any issue; MEMBER must be a member of the project
+    // (use cache if available)
     let hasAccess = projectsMap.get(issue.projectId);
     if (hasAccess === undefined) {
-      hasAccess = isProjectMemberDb(db, issue.projectId, user.id);
+      hasAccess = canAccessProject(user, issue.projectId);
       projectsMap.set(issue.projectId, hasAccess);
     }
 
     if (!hasAccess) {
       throw new ForbiddenError(`You do not have access to issue ${issueId}`);
+    }
+
+    // MEMBER state changes follow the single-issue rule: assignee only
+    if (data.state !== undefined && !isAdmin(user) && issue.assigneeId !== user.id) {
+      throw new ForbiddenError(`Only the assignee or an admin can change the state of issue ${issueId}`);
     }
 
     issuesToUpdate.push(issue);
@@ -786,8 +811,8 @@ export async function getCloseReasonStats(
   const dbFilters: { projectId?: string; projectIds?: string[] } = {};
 
   if (filters.projectId) {
-    // If projectId filter is provided, verify user is a member of that project
-    if (!isProjectMemberDb(db, filters.projectId, user.id)) {
+    // If projectId filter is provided, verify the user can access that project
+    if (!canAccessProject(user, filters.projectId)) {
       // User requested specific project they don't have access to - return empty
       return {
         items: [],
@@ -796,18 +821,19 @@ export async function getCloseReasonStats(
     }
     dbFilters.projectId = filters.projectId;
   } else {
-    // No projectId filter - get statistics for all user's projects for permission isolation
-    const { findProjectIdsByUserId } = await import('@/lib/db/project-members');
-    const userProjectIds = findProjectIdsByUserId(db, user.id);
+    // No projectId filter - get statistics for user's accessible projects
+    const userProjectIds = readableProjectIds(user);
 
     // If user has no projects, return empty result
-    if (userProjectIds.length === 0) {
+    if (userProjectIds !== null && userProjectIds.length === 0) {
       return {
         items: [],
         total: 0,
       };
     }
-    dbFilters.projectIds = userProjectIds;
+    if (userProjectIds !== null) {
+      dbFilters.projectIds = userProjectIds;
+    }
   }
 
   // Get close reason statistics from database
@@ -829,8 +855,8 @@ export async function getDashboardStats(
   const baseFilters: { projectId?: string; projectIds?: string[] } = {};
 
   if (filters.projectId) {
-    // If projectId filter is provided, verify user is a member of that project
-    if (!isProjectMemberDb(db, filters.projectId, user.id)) {
+    // If projectId filter is provided, verify the user can access that project
+    if (!canAccessProject(user, filters.projectId)) {
       // User requested specific project they don't have access to - return empty stats
       return {
         total: 0,
@@ -844,12 +870,11 @@ export async function getDashboardStats(
     }
     baseFilters.projectId = filters.projectId;
   } else {
-    // No projectId filter - get statistics for all user's projects for permission isolation
-    const { findProjectIdsByUserId } = await import('@/lib/db/project-members');
-    const userProjectIds = findProjectIdsByUserId(db, user.id);
+    // No projectId filter - get statistics for user's accessible projects
+    const userProjectIds = readableProjectIds(user);
 
     // If user has no projects, return empty result
-    if (userProjectIds.length === 0) {
+    if (userProjectIds !== null && userProjectIds.length === 0) {
       return {
         total: 0,
         openCount: 0,
@@ -860,7 +885,9 @@ export async function getDashboardStats(
         },
       };
     }
-    baseFilters.projectIds = userProjectIds;
+    if (userProjectIds !== null) {
+      baseFilters.projectIds = userProjectIds;
+    }
   }
 
   // Get total count (all statuses)

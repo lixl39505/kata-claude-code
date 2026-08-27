@@ -71,6 +71,7 @@ describe('Issue Optimistic Locking', () => {
     id: 'user-123',
     email: 'test@example.com',
     name: 'Test User',
+    role: 'ADMIN' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };
@@ -104,6 +105,7 @@ describe('Issue Optimistic Locking', () => {
     email: 'assignee@example.com',
     passwordHash: 'hashed-password',
     name: 'Assignee User',
+    role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };

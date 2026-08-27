@@ -17,7 +17,7 @@ export interface ProjectMemberData {
 }
 
 export interface ProjectMemberWithDetails extends ProjectMember {
-  displayName: string;
+  name: string;
   email: string;
 }
 
@@ -84,7 +84,7 @@ export function findProjectMembersWithDetails(db: Database.Database, projectId: 
       pm.role,
       pm.created_at as createdAt,
       pm.updated_at as updatedAt,
-      u.name as displayName,
+      u.name,
       u.email
     FROM project_members pm
     JOIN users u ON pm.user_id = u.id

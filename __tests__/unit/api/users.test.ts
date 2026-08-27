@@ -40,30 +40,38 @@ describe('Users API', () => {
     jest.clearAllMocks();
   });
 
-  it('returns the user list for authenticated callers', async () => {
-    mockListUsersForCurrentUser.mockResolvedValue([
-      {
-        id: 'user-1',
-        email: 'alice@example.com',
-        name: 'Alice',
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
-    ]);
+  it('returns the user list (with roles) for authenticated callers', async () => {
+    mockListUsersForCurrentUser.mockResolvedValue({
+      items: [
+        {
+          id: 'user-1',
+          email: 'alice@example.com',
+          name: 'Alice',
+          role: 'MEMBER',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      total: 1,
+    });
 
     const response = await GET({} as any);
     const data = await response.json();
 
     expect(response.status).toBe(200);
-    expect(data).toEqual([
-      {
-        id: 'user-1',
-        email: 'alice@example.com',
-        name: 'Alice',
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
-    ]);
+    expect(data).toEqual({
+      items: [
+        {
+          id: 'user-1',
+          email: 'alice@example.com',
+          name: 'Alice',
+          role: 'MEMBER',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      total: 1,
+    });
   });
 
   it('returns 401 when not authenticated', async () => {

@@ -36,6 +36,7 @@ import type {
 import { fetchProjects } from '@/lib/api/projects';
 import type { Project, ProjectMember } from '@/lib/api/projects';
 import { fetchProjectMembers } from '@/lib/api/projects';
+import { canWriteInProject } from '@/lib/ui/permissions';
 
 type LoadStatus = 'loading' | 'ready' | 'error';
 type Mode = 'filters' | 'preset' | 'saved';
@@ -252,7 +253,7 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
   // ----- helpers -----
   const memberName = useCallback(
     (projectId_: string, userId: string) =>
-      membersByProject[projectId_]?.find((m) => m.userId === userId)?.displayName ??
+      membersByProject[projectId_]?.find((m) => m.userId === userId)?.name ??
       userId,
     [membersByProject]
   );
@@ -260,9 +261,14 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
     (id: string) => projects.find((p) => p.id === id)?.key ?? id,
     [projects]
   );
+  // Batch selection and write entries follow the backend rule:
+  // ADMIN in any project, MEMBER in their projects, VIEWER never
   const isSelectable = useCallback(
     (projectId_: string) =>
-      (membersByProject[projectId_] ?? []).some((m) => m.userId === user?.id),
+      canWriteInProject(
+        user,
+        (membersByProject[projectId_] ?? []).some((m) => m.userId === user?.id)
+      ),
     [membersByProject, user]
   );
 
@@ -320,7 +326,11 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
 
   const rangeStart = total > 0 ? offset + 1 : 0;
   const rangeEnd = Math.min(offset + PAGE_SIZE, total);
-  const showCreateEntry = fixedProjectId ? isSelectable(fixedProjectId) : true;
+  // In the global list every non-viewer sees the entry (the create page offers
+  // the user's projects); inside a project context it requires write access.
+  const showCreateEntry = fixedProjectId
+    ? isSelectable(fixedProjectId)
+    : user?.role === 'ADMIN' || user?.role === 'MEMBER';
 
   return (
     <div>
@@ -418,7 +428,7 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
                 <option value="">Anyone</option>
                 {membersByProject[projectId].map((m) => (
                   <option key={m.userId} value={m.userId}>
-                    {m.displayName}
+                    {m.name}
                   </option>
                 ))}
               </select>

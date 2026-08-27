@@ -2,11 +2,30 @@
  * Tests for the project list (components/projects/ProjectList.tsx).
  */
 
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { ProjectList } from '@/components/projects/ProjectList';
 import { installFetchMock, jsonResponse } from '@/__tests__/unit/helpers/fetch-mocks';
+
+
+// Auth context mock: role is switchable per test via mockAuthRole
+let mockAuthRole: 'ADMIN' | 'MEMBER' | 'VIEWER' = 'ADMIN';
+jest.mock('@/components/auth/AuthProvider', () => ({
+  useAuth: () => ({
+    status: 'authenticated',
+    user: {
+      id: 'user-1',
+      email: 'current@example.com',
+      name: 'Current User',
+      role: mockAuthRole,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    refresh: jest.fn(),
+    signOut: jest.fn(),
+  }),
+}));
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/projects',
@@ -49,6 +68,7 @@ describe('ProjectList', () => {
 
   beforeEach(() => {
     fetchMock = installFetchMock();
+    mockAuthRole = 'ADMIN';
   });
 
   afterEach(() => {
@@ -108,12 +128,30 @@ describe('ProjectList', () => {
     expect(await screen.findByText('Project One')).toBeInTheDocument();
   });
 
-  it('shows the create project entry for signed-in users', async () => {
+  it('shows the create project entry for admins', async () => {
     fetchMock.mockResolvedValue(jsonResponse([makeProject()]));
 
     render(<ProjectList />);
 
     const createLink = await screen.findByTestId('create-project-link');
     expect(createLink).toHaveAttribute('href', '/projects/new');
+  });
+
+  it('hides the create project entry for members and viewers', async () => {
+    mockAuthRole = 'MEMBER';
+    fetchMock.mockResolvedValue(jsonResponse([makeProject()]));
+
+    render(<ProjectList />);
+
+    expect(await screen.findByText('Project One')).toBeInTheDocument();
+    expect(screen.queryByTestId('create-project-link')).toBeNull();
+
+    cleanup();
+
+    mockAuthRole = 'VIEWER';
+    render(<ProjectList />);
+    expect(await screen.findByText('Project One')).toBeInTheDocument();
+    expect(screen.queryByTestId('create-project-link')).toBeNull();
+    expect(screen.queryByTestId('empty-create-project-link')).toBeNull();
   });
 });

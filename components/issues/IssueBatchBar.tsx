@@ -128,7 +128,7 @@ export function IssueBatchBar({
             <option value="">Assign to…</option>
             {members.map((m) => (
               <option key={m.userId} value={m.userId}>
-                {m.displayName}
+                {m.name}
               </option>
             ))}
           </select>
@@ -141,7 +141,7 @@ export function IssueBatchBar({
                 kind: 'assign',
                 assigneeId,
                 assigneeName:
-                  members.find((m) => m.userId === assigneeId)?.displayName ?? assigneeId,
+                  members.find((m) => m.userId === assigneeId)?.name ?? assigneeId,
               });
             }}
             className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"

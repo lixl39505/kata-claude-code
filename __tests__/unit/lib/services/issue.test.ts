@@ -2,6 +2,7 @@ import {
   createIssueInProject,
   listIssuesForProject,
   getIssueByIdForProject,
+  updateIssue,
   updateIssueState,
   updateIssueAssignee,
   listIssuesWithFilters,
@@ -88,8 +89,16 @@ describe('Issue Service', () => {
     id: 'user-123',
     email: 'test@example.com',
     name: 'Test User',
+    role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
+  };
+
+  const mockAdminUser = {
+    ...mockUser,
+    id: 'admin-123',
+    email: 'admin@example.com',
+    role: 'ADMIN' as const,
   };
 
   const mockProject = {
@@ -111,7 +120,7 @@ describe('Issue Service', () => {
     status: 'OPEN',
     closeReason: null,
     createdById: 'user-123',
-    assigneeId: null,
+    assigneeId: 'user-123',
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };
@@ -121,6 +130,7 @@ describe('Issue Service', () => {
     email: 'assignee@example.com',
     passwordHash: 'hashed-password',
     name: 'Assignee User',
+    role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };
@@ -710,6 +720,8 @@ describe('Issue Service', () => {
         toStatus: 'OPEN',
         fromAssigneeId: null,
         toAssigneeId: null,
+        fromRole: null,
+        toRole: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -746,6 +758,8 @@ describe('Issue Service', () => {
         toStatus: 'OPEN',
         fromAssigneeId: null,
         toAssigneeId: null,
+        fromRole: null,
+        toRole: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -794,6 +808,8 @@ describe('Issue Service', () => {
         toStatus: 'CLOSED',
         fromAssigneeId: null,
         toAssigneeId: null,
+        fromRole: null,
+        toRole: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -845,6 +861,8 @@ describe('Issue Service', () => {
         toStatus: 'CLOSED',
         fromAssigneeId: null,
         toAssigneeId: null,
+        fromRole: null,
+        toRole: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -1102,6 +1120,8 @@ describe('Issue Service', () => {
         toStatus: null,
         fromAssigneeId: 'user-789',
         toAssigneeId: 'user-456',
+        fromRole: null,
+        toRole: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -1152,6 +1172,8 @@ describe('Issue Service', () => {
         toStatus: null,
         fromAssigneeId: 'user-456',
         toAssigneeId: null,
+        fromRole: null,
+        toRole: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -1494,6 +1516,7 @@ describe('Issue Service', () => {
       // Mock user having access to project-123 only
       const { findProjectIdsByUserId } = require('@/lib/db/project-members');
       findProjectIdsByUserId.mockReturnValue(['project-123']);
+      mockIsProjectMember.mockReturnValue(false); // not a member of other-project-456
 
       const result = await listIssuesWithFilters(filters);
 
@@ -1610,6 +1633,159 @@ describe('Issue Service', () => {
       expect(result.items).toEqual([]);
       expect(result.total).toBe(3);
       expect(result.pagination.hasNextPage).toBe(false);
+    });
+  });
+
+  describe('RBAC role rules', () => {
+    const stateInput: UpdateIssueStateInput = {
+      state: 'CLOSED',
+      closeReason: 'COMPLETED',
+      expectedUpdatedAt: '2024-01-01T00:00:00.000Z',
+    };
+
+    beforeEach(() => {
+      mockFindProjectById.mockReturnValue(mockProject);
+    });
+
+    it('should let a MEMBER change the state of an issue assigned to them', async () => {
+      const currentIssue = { ...mockIssue, assigneeId: mockUser.id };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindIssueById.mockReturnValue(currentIssue);
+      mockUpdateIssueDb.mockReturnValue({ ...currentIssue, status: 'CLOSED', closeReason: 'COMPLETED' });
+
+      const result = await updateIssueState('project-123', 'issue-123', stateInput);
+
+      expect(result.status).toBe('CLOSED');
+    });
+
+    it('should reject a MEMBER changing the state of an issue assigned to someone else', async () => {
+      const foreignIssue = { ...mockIssue, assigneeId: 'user-456' };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindIssueById.mockReturnValue(foreignIssue);
+
+      await expect(
+        updateIssueState('project-123', 'issue-123', stateInput)
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockUpdateIssueDb).not.toHaveBeenCalled();
+    });
+
+    it('should let an ADMIN change the state of any issue without being the assignee', async () => {
+      const foreignIssue = { ...mockIssue, assigneeId: 'user-456' };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
+      mockFindIssueById.mockReturnValue(foreignIssue);
+      mockUpdateIssueDb.mockReturnValue({ ...foreignIssue, status: 'CLOSED', closeReason: 'COMPLETED' });
+
+      const result = await updateIssueState('project-123', 'issue-123', stateInput);
+
+      expect(result.status).toBe('CLOSED');
+    });
+
+    it('should reject a VIEWER changing issue state', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
+      mockFindIssueById.mockReturnValue(mockIssue);
+
+      await expect(
+        updateIssueState('project-123', 'issue-123', stateInput)
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockUpdateIssueDb).not.toHaveBeenCalled();
+    });
+
+    it('should let a MEMBER edit an issue they created', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindIssueById.mockReturnValue(mockIssue);
+      mockUpdateIssueDb.mockReturnValue({ ...mockIssue, title: 'New title' });
+
+      const result = await updateIssue('project-123', 'issue-123', {
+        title: 'New title',
+        expectedUpdatedAt: '2024-01-01T00:00:00.000Z',
+      });
+
+      expect(result.title).toBe('New title');
+    });
+
+    it('should reject a MEMBER editing an issue created by someone else', async () => {
+      const foreignIssue = { ...mockIssue, createdById: 'user-456' };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindIssueById.mockReturnValue(foreignIssue);
+
+      await expect(
+        updateIssue('project-123', 'issue-123', {
+          title: 'New title',
+          expectedUpdatedAt: '2024-01-01T00:00:00.000Z',
+        })
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockUpdateIssueDb).not.toHaveBeenCalled();
+    });
+
+    it('should let an ADMIN edit an issue created by anyone', async () => {
+      const foreignIssue = { ...mockIssue, createdById: 'user-456' };
+
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
+      mockFindIssueById.mockReturnValue(foreignIssue);
+      mockUpdateIssueDb.mockReturnValue({ ...foreignIssue, title: 'New title' });
+
+      const result = await updateIssue('project-123', 'issue-123', {
+        title: 'New title',
+        expectedUpdatedAt: '2024-01-01T00:00:00.000Z',
+      });
+
+      expect(result.title).toBe('New title');
+    });
+
+    it('should reject a VIEWER creating an issue', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
+
+      await expect(
+        createIssueInProject('project-123', {
+          title: 'Viewer issue',
+          description: null,
+        })
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockCreateIssueDb).not.toHaveBeenCalled();
+    });
+
+    it('should let an ADMIN create an issue in a project they are not a member of', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
+      mockIsProjectMember.mockReturnValue(false); // not a member — admin bypass
+      mockCreateIssueDb.mockReturnValue(mockIssue);
+
+      const result = await createIssueInProject('project-123', {
+        title: 'Fix login bug',
+        description: null,
+      });
+
+      expect(result.id).toBe(mockIssue.id);
+      expect(mockCreateIssueDb).toHaveBeenCalled();
+    });
+
+    it('should reject a MEMBER creating an issue in a project they are not a member of', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockIsProjectMember.mockReturnValue(false);
+
+      await expect(
+        createIssueInProject('project-123', {
+          title: 'Fix login bug',
+          description: null,
+        })
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockCreateIssueDb).not.toHaveBeenCalled();
+    });
+
+    it('should reject a VIEWER updating the assignee', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
+      mockFindIssueById.mockReturnValue(mockIssue);
+
+      await expect(
+        updateIssueAssignee('project-123', 'issue-123', {
+          assigneeId: 'user-456',
+          expectedUpdatedAt: '2024-01-01T00:00:00.000Z',
+        })
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockUpdateIssueDb).not.toHaveBeenCalled();
     });
   });
 });

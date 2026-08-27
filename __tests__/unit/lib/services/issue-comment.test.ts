@@ -1,6 +1,7 @@
 import {
   createCommentInIssue,
   listCommentsForIssue,
+  deleteCommentFromIssue,
 } from '@/lib/services/issue-comment';
 import { createComment, findCommentsByIssueId } from '@/lib/db/issue-comments';
 import { createCommentMentions, findMentionsByCommentId } from '@/lib/db/issue-comment-mentions';
@@ -27,6 +28,12 @@ jest.mock('@/lib/services/auth', () => ({
 jest.mock('@/lib/db/issue-comments', () => ({
   createComment: jest.fn(),
   findCommentsByIssueId: jest.fn(),
+  findCommentById: jest.fn(),
+  deleteComment: jest.fn(),
+}));
+
+jest.mock('@/lib/db/issue-audit-logs', () => ({
+  createIssueAuditLog: jest.fn(),
 }));
 
 jest.mock('@/lib/db/issue-comment-mentions', () => ({
@@ -59,15 +66,27 @@ jest.mock('@/lib/services/project-members', () => ({
   isProjectOwner: jest.fn(),
 }));
 
+// The permission helpers read membership from the db layer directly
+jest.mock('@/lib/db/project-members', () => ({
+  isProjectMember: jest.fn(),
+  findProjectIdsByUserId: jest.fn(() => []),
+}));
+
 import { getDb } from '@/lib/db';
 import { executeInTransactionAsync } from '@/lib/db/transaction';
+import { isProjectMember as isProjectMemberDb } from '@/lib/db/project-members';
+import { findCommentById, deleteComment as deleteCommentDb } from '@/lib/db/issue-comments';
+import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 import { parseMentions } from '@/lib/services/comment-mention-parser';
 import { validateAndResolveMentions } from '@/lib/services/comment-mention-validator';
 import { createMentionNotifications } from '@/lib/services/notification';
-import { isProjectMember } from '@/lib/services/project-members';
 
 // Type the mocks
 const mockGetDb = getDb as jest.MockedFunction<typeof getDb>;
+const mockIsProjectMemberDb = isProjectMemberDb as jest.MockedFunction<typeof isProjectMemberDb>;
+const mockFindCommentById = findCommentById as jest.MockedFunction<typeof findCommentById>;
+const mockDeleteCommentDb = deleteCommentDb as jest.MockedFunction<typeof deleteCommentDb>;
+const mockCreateIssueAuditLog = createIssueAuditLog as jest.MockedFunction<typeof createIssueAuditLog>;
 const mockExecuteInTransactionAsync = executeInTransactionAsync as jest.MockedFunction<typeof executeInTransactionAsync>;
 const mockRequireAuthenticatedUser =
   requireAuthenticatedUser as jest.MockedFunction<typeof requireAuthenticatedUser>;
@@ -84,7 +103,6 @@ const mockFindIssueById = findIssueById as jest.MockedFunction<typeof findIssueB
 const mockParseMentions = parseMentions as jest.MockedFunction<typeof parseMentions>;
 const mockValidateAndResolveMentions = validateAndResolveMentions as jest.MockedFunction<typeof validateAndResolveMentions>;
 const mockCreateMentionNotifications = createMentionNotifications as jest.MockedFunction<typeof createMentionNotifications>;
-const mockIsProjectMember = isProjectMember as jest.MockedFunction<typeof isProjectMember>;
 
 describe('Issue Comment Service', () => {
   const mockDb = {
@@ -95,6 +113,7 @@ describe('Issue Comment Service', () => {
     id: 'user-123',
     email: 'test@example.com',
     name: 'Test User',
+    role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   };
@@ -135,7 +154,7 @@ describe('Issue Comment Service', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetDb.mockReturnValue(mockDb);
-    mockIsProjectMember.mockReturnValue(true); // Default: user is a project member
+    mockIsProjectMemberDb.mockReturnValue(true); // Default: user is a project member
     mockExecuteInTransactionAsync.mockImplementation((db, callback) => {
       // Directly execute the callback with the db, bypassing transaction
       // This is fine for unit tests since we're testing business logic, not transaction behavior
@@ -176,7 +195,7 @@ describe('Issue Comment Service', () => {
       };
 
       const mentionedUsers = [
-        { userId: 'user-456', displayName: 'John Doe' },
+        { userId: 'user-456', name: 'John Doe' },
       ];
 
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
@@ -250,13 +269,13 @@ describe('Issue Comment Service', () => {
     it('should throw ForbiddenError when user is not a project member', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectMember.mockReturnValue(false);
+      mockIsProjectMemberDb.mockReturnValue(false);
 
       await expect(
         createCommentInIssue('project-123', 'issue-123', validInput)
       ).rejects.toThrow(ForbiddenError);
 
-      expect(mockIsProjectMember).toHaveBeenCalledWith('project-123', 'user-123');
+      expect(mockIsProjectMemberDb).toHaveBeenCalledWith(mockDb, 'project-123', 'user-123');
       expect(mockExecuteInTransactionAsync).not.toHaveBeenCalled();
     });
 
@@ -265,7 +284,7 @@ describe('Issue Comment Service', () => {
 
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
       mockFindProjectById.mockReturnValue(memberProject);
-      mockIsProjectMember.mockReturnValue(true);
+      mockIsProjectMemberDb.mockReturnValue(true);
       mockFindIssueById.mockReturnValue(mockIssue);
       mockCreateComment.mockReturnValue(mockComment);
 
@@ -366,7 +385,7 @@ describe('Issue Comment Service', () => {
           projectId: 'project-123',
           mentionedUserId: 'user-456',
           createdAt: '2024-01-01T00:00:00.000Z',
-          displayName: 'John Doe',
+          name: 'John Doe',
           email: 'john@example.com',
         },
       ];
@@ -385,7 +404,7 @@ describe('Issue Comment Service', () => {
           mentions: [
             {
               userId: 'user-456',
-              displayName: 'John Doe',
+              name: 'John Doe',
             },
           ],
         },
@@ -418,13 +437,13 @@ describe('Issue Comment Service', () => {
     it('should throw ForbiddenError when user is not a project member', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectMember.mockReturnValue(false);
+      mockIsProjectMemberDb.mockReturnValue(false);
 
       await expect(listCommentsForIssue('project-123', 'issue-123')).rejects.toThrow(
         ForbiddenError
       );
 
-      expect(mockIsProjectMember).toHaveBeenCalledWith('project-123', 'user-123');
+      expect(mockIsProjectMemberDb).toHaveBeenCalledWith(mockDb, 'project-123', 'user-123');
       expect(mockFindCommentsByIssueId).not.toHaveBeenCalled();
     });
 
@@ -433,7 +452,7 @@ describe('Issue Comment Service', () => {
 
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
       mockFindProjectById.mockReturnValue(memberProject);
-      mockIsProjectMember.mockReturnValue(true);
+      mockIsProjectMemberDb.mockReturnValue(true);
       mockFindIssueById.mockReturnValue(mockIssue);
       mockFindCommentsByIssueId.mockReturnValue([]);
 
@@ -499,6 +518,78 @@ describe('Issue Comment Service', () => {
       expect(result).toHaveLength(2);
       expect(result[0].content).toBe('First');
       expect(result[1].content).toBe('Second');
+    });
+  });
+
+  describe('deleteCommentFromIssue', () => {
+    beforeEach(() => {
+      mockFindProjectById.mockReturnValue(mockProject);
+      mockFindIssueById.mockReturnValue(mockIssue);
+      mockFindCommentById.mockReturnValue(mockComment);
+      mockDeleteCommentDb.mockReturnValue(true);
+    });
+
+    it('lets a MEMBER delete their own comment and writes an audit log', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser); // author of mockComment
+
+      const result = await deleteCommentFromIssue('project-123', 'issue-123', 'comment-123');
+
+      expect(result).toEqual({ success: true });
+      expect(mockDeleteCommentDb).toHaveBeenCalled();
+      expect(mockCreateIssueAuditLog).toHaveBeenCalledWith(mockDb, {
+        issueId: 'issue-123',
+        projectId: 'project-123',
+        actorId: 'user-123',
+        action: 'ISSUE_COMMENT_DELETED',
+      });
+    });
+
+    it('lets a non-owner MEMBER delete their own comment (author rule, not owner rule)', async () => {
+      const foreignProject = { ...mockProject, ownerId: 'user-999' };
+      mockFindProjectById.mockReturnValue(foreignProject);
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser); // still the author
+
+      const result = await deleteCommentFromIssue('project-123', 'issue-123', 'comment-123');
+
+      expect(result).toEqual({ success: true });
+    });
+
+    it('rejects a MEMBER deleting someone else comment', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
+      mockFindCommentById.mockReturnValue({ ...mockComment, authorId: 'user-456' });
+
+      await expect(
+        deleteCommentFromIssue('project-123', 'issue-123', 'comment-123')
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockDeleteCommentDb).not.toHaveBeenCalled();
+    });
+
+    it('lets an ADMIN delete any comment', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, id: 'admin-1', role: 'ADMIN' as const });
+      mockFindCommentById.mockReturnValue({ ...mockComment, authorId: 'user-456' });
+
+      const result = await deleteCommentFromIssue('project-123', 'issue-123', 'comment-123');
+
+      expect(result).toEqual({ success: true });
+      expect(mockDeleteCommentDb).toHaveBeenCalled();
+    });
+
+    it('rejects a VIEWER deleting comments', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
+
+      await expect(
+        deleteCommentFromIssue('project-123', 'issue-123', 'comment-123')
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockDeleteCommentDb).not.toHaveBeenCalled();
+    });
+
+    it('rejects a VIEWER creating comments', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
+
+      await expect(
+        createCommentInIssue('project-123', 'issue-123', { content: 'hi' })
+      ).rejects.toThrow(ForbiddenError);
+      expect(mockCreateComment).not.toHaveBeenCalled();
     });
   });
 });

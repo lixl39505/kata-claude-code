@@ -48,14 +48,14 @@ describe('CloseReasonBreakdown', () => {
     renderBreakdown({
       items: [
         { closeReason: 'COMPLETED', count: 2 },
-        { closeReason: 'OTHER', count: 5 },
+        { closeReason: 'OBSOLETE', count: 5 },
       ],
       total: 7,
     });
 
     // Known rows first, unknown appended after, with its raw enum as label.
-    expect(screen.getByTestId('close-reason-OTHER')).toHaveTextContent('OTHER');
-    expect(screen.getByTestId('close-reason-OTHER-count')).toHaveTextContent('5 · 71%');
+    expect(screen.getByTestId('close-reason-OBSOLETE')).toHaveTextContent('OBSOLETE');
+    expect(screen.getByTestId('close-reason-OBSOLETE-count')).toHaveTextContent('5 · 71%');
     expect(screen.getByTestId('close-reason-COMPLETED-count')).toHaveTextContent('2 · 29%');
   });
 

@@ -10,30 +10,35 @@ export type AuditLogAction =
   | 'PROJECT_MEMBER_ADDED'
   | 'PROJECT_MEMBER_REMOVED'
   | 'ISSUE_COMMENT_DELETED'
-  | 'PROJECT_ARCHIVED';
+  | 'PROJECT_ARCHIVED'
+  | 'USER_ROLE_CHANGED';
 
 export interface IssueAuditLog {
   id: string;
   issueId: string | null;
-  projectId: string;
+  projectId: string | null;
   actorId: string;
   action: AuditLogAction;
   fromStatus: string | null;
   toStatus: string | null;
   fromAssigneeId: string | null;
   toAssigneeId: string | null;
+  fromRole: string | null;
+  toRole: string | null;
   createdAt: string;
 }
 
 export interface IssueAuditLogData {
   issueId?: string | null;
-  projectId: string;
+  projectId?: string | null;
   actorId: string;
   action: AuditLogAction;
   fromStatus?: string | null;
   toStatus?: string | null;
   fromAssigneeId?: string | null;
   toAssigneeId?: string | null;
+  fromRole?: string | null;
+  toRole?: string | null;
 }
 
 /**
@@ -51,22 +56,24 @@ export function createIssueAuditLog(
   const createdAt = new Date().toISOString();
 
   const stmt = db.prepare(`
-    INSERT INTO issue_audit_logs (id, issue_id, project_id, actor_id, action, from_status, to_status, from_assignee_id, to_assignee_id, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO issue_audit_logs (id, issue_id, project_id, actor_id, action, from_status, to_status, from_assignee_id, to_assignee_id, from_role, to_role, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  stmt.run(id, data.issueId ?? null, data.projectId, data.actorId, data.action, data.fromStatus ?? null, data.toStatus ?? null, data.fromAssigneeId ?? null, data.toAssigneeId ?? null, createdAt);
+  stmt.run(id, data.issueId ?? null, data.projectId ?? null, data.actorId, data.action, data.fromStatus ?? null, data.toStatus ?? null, data.fromAssigneeId ?? null, data.toAssigneeId ?? null, data.fromRole ?? null, data.toRole ?? null, createdAt);
 
   return {
     id,
     issueId: data.issueId ?? null,
-    projectId: data.projectId,
+    projectId: data.projectId ?? null,
     actorId: data.actorId,
     action: data.action,
     fromStatus: data.fromStatus ?? null,
     toStatus: data.toStatus ?? null,
     fromAssigneeId: data.fromAssigneeId ?? null,
     toAssigneeId: data.toAssigneeId ?? null,
+    fromRole: data.fromRole ?? null,
+    toRole: data.toRole ?? null,
     createdAt,
   };
 }
@@ -85,7 +92,8 @@ export function findAuditLogsByIssueId(
   const stmt = db.prepare(`
     SELECT id, issue_id as issueId, project_id as projectId, actor_id as actorId,
            action, from_status as fromStatus, to_status as toStatus,
-           from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId, created_at as createdAt
+           from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
+           from_role as fromRole, to_role as toRole, created_at as createdAt
     FROM issue_audit_logs
     WHERE issue_id = ?
     ORDER BY created_at DESC
@@ -112,7 +120,8 @@ export function findAuditLogsByIssueIdPaginated(
   const stmt = db.prepare(`
     SELECT id, issue_id as issueId, project_id as projectId, actor_id as actorId,
            action, from_status as fromStatus, to_status as toStatus,
-           from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId, created_at as createdAt
+           from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
+           from_role as fromRole, to_role as toRole, created_at as createdAt
     FROM issue_audit_logs
     WHERE issue_id = ?
     ORDER BY created_at DESC
@@ -157,7 +166,8 @@ export function findAuditLogsByProjectId(
   const stmt = db.prepare(`
     SELECT id, issue_id as issueId, project_id as projectId, actor_id as actorId,
            action, from_status as fromStatus, to_status as toStatus,
-           from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId, created_at as createdAt
+           from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
+           from_role as fromRole, to_role as toRole, created_at as createdAt
     FROM issue_audit_logs
     WHERE project_id = ?
     ORDER BY created_at DESC

@@ -8,12 +8,12 @@ import { findProjectById } from '@/lib/db/projects';
 import { findIssueById } from '@/lib/db/issues';
 import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 import { requireAuthenticatedUser } from './auth';
+import { isAdmin, requireProjectAccess, requireWriteAccess } from './permissions';
 import { NotFoundError, ForbiddenError } from '@/lib/errors';
 import { parseMentions } from './comment-mention-parser';
 import { validateAndResolveMentions } from './comment-mention-validator';
 import { executeInTransactionAsync } from '@/lib/db/transaction';
 import { createMentionNotifications } from './notification';
-import { isProjectMember, isProjectOwner } from './project-members';
 import type { CreateCommentInput } from '@/lib/validators/issue-comment';
 import { logInfo, getRequestId } from '@/lib/logger';
 
@@ -28,7 +28,7 @@ export interface IssueComment {
 
 export interface CommentMention {
   userId: string;
-  displayName: string;
+  name: string;
 }
 
 export interface CommentWithMentions extends IssueComment {
@@ -62,16 +62,17 @@ export async function createCommentInIssue(
   // Get current user
   const user = await requireAuthenticatedUser();
 
+  // VIEWER is read-only
+  requireWriteAccess(user);
+
   // Verify project exists
   const project = findProjectById(db, projectId);
   if (!project) {
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a project member
-  if (!isProjectMember(projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN can comment on any accessible issue; MEMBER must be a project member
+  requireProjectAccess(user, projectId);
 
   // Verify issue exists and belongs to project
   const issue = findIssueById(db, issueId);
@@ -83,7 +84,7 @@ export async function createCommentInIssue(
   const mentionIdentifiers = parseMentions(data.content);
 
   // Validate mentions and resolve to user IDs
-  let mentionedUsers: Array<{ userId: string; displayName: string }> = [];
+  let mentionedUsers: Array<{ userId: string; name: string }> = [];
   if (mentionIdentifiers.length > 0) {
     mentionedUsers = validateAndResolveMentions(db, projectId, mentionIdentifiers);
   }
@@ -158,10 +159,8 @@ export async function listCommentsForIssue(
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a project member
-  if (!isProjectMember(projectId, user.id)) {
-    throw new ForbiddenError('You do not have access to this project');
-  }
+  // ADMIN can read any project's comments; MEMBER / VIEWER must be members
+  requireProjectAccess(user, projectId);
 
   // Verify issue exists and belongs to project
   const issue = findIssueById(db, issueId);
@@ -180,7 +179,7 @@ export async function listCommentsForIssue(
       ...comment,
       mentions: mentions.map((m) => ({
         userId: m.mentionedUserId,
-        displayName: m.displayName,
+        name: m.name,
       })),
     };
   });
@@ -192,7 +191,8 @@ export async function listCommentsForIssue(
  * Delete a comment from an issue.
  *
  * This function:
- * 1. Verifies the user has permission to delete the comment (author or project owner)
+ * 1. Verifies the user has permission to delete the comment
+ *    (ADMIN: any comment; MEMBER: only their own)
  * 2. Deletes the comment in a transaction (mentions are cascade deleted)
  * 3. Writes an audit log
  *
@@ -214,11 +214,17 @@ export async function deleteCommentFromIssue(
   // Get current user
   const user = await requireAuthenticatedUser();
 
-  // Verify project exists and user owns it
+  // VIEWER is read-only
+  requireWriteAccess(user);
+
+  // Verify project exists
   const project = findProjectById(db, projectId);
-  if (!project || project.ownerId !== user.id) {
+  if (!project) {
     throw new NotFoundError('Project');
   }
+
+  // ADMIN can access any project; MEMBER must be a project member
+  requireProjectAccess(user, projectId);
 
   // Verify issue exists and belongs to project
   const issue = findIssueById(db, issueId);
@@ -232,9 +238,8 @@ export async function deleteCommentFromIssue(
     throw new NotFoundError('Comment');
   }
 
-  // Check if user is the comment author or a project owner
-  const isOwner = isProjectOwner(projectId, user.id);
-  if (comment.authorId !== user.id && !isOwner) {
+  // ADMIN can delete any comment; MEMBER only their own
+  if (comment.authorId !== user.id && !isAdmin(user)) {
     throw new ForbiddenError('You do not have permission to delete this comment');
   }
 

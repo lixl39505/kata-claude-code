@@ -8,16 +8,21 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { fetchProjects } from '@/lib/api/projects';
 import type { Project } from '@/lib/api/projects';
+import { isAdmin } from '@/lib/ui/permissions';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 
 type LoadStatus = 'loading' | 'ready' | 'error';
 
 export function ProjectList() {
+  const { user } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [attempt, setAttempt] = useState(0);
+
+  const canCreate = isAdmin(user);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,13 +53,15 @@ export function ProjectList() {
     <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-gray-900">Projects</h1>
-        <Link
-          href="/projects/new"
-          className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700"
-          data-testid="create-project-link"
-        >
-          New Project
-        </Link>
+        {canCreate && (
+          <Link
+            href="/projects/new"
+            className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700"
+            data-testid="create-project-link"
+          >
+            New Project
+          </Link>
+        )}
       </div>
 
       {status === 'loading' && <LoadingState label="Loading projects…" />}
@@ -70,15 +77,21 @@ export function ProjectList() {
       {status === 'ready' && projects.length === 0 && (
         <EmptyState
           title="No projects yet"
-          description="Create your first project to start tracking issues."
+          description={
+            canCreate
+              ? 'Create your first project to start tracking issues.'
+              : 'No projects are shared with you yet. Ask an admin to add you to a project.'
+          }
           action={
-            <Link
-              href="/projects/new"
-              className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700"
-              data-testid="empty-create-project-link"
-            >
-              New Project
-            </Link>
+            canCreate ? (
+              <Link
+                href="/projects/new"
+                className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700"
+                data-testid="empty-create-project-link"
+              >
+                New Project
+              </Link>
+            ) : undefined
           }
         />
       )}

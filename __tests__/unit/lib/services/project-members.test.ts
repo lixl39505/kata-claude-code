@@ -82,8 +82,16 @@ describe('Project Members Service', () => {
     id: 'user-123',
     email: 'test@example.com',
     name: 'Test User',
+    role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
+  };
+
+  const mockAdminUser = {
+    ...mockUser,
+    id: 'admin-123',
+    email: 'admin@example.com',
+    role: 'ADMIN' as const,
   };
 
   const mockProject = {
@@ -102,7 +110,7 @@ describe('Project Members Service', () => {
     projectId: 'project-123',
     userId: 'user-456',
     role: 'MEMBER' as const,
-    displayName: 'Another User',
+    name: 'Another User',
     email: 'another@example.com',
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
@@ -117,14 +125,14 @@ describe('Project Members Service', () => {
   });
 
   describe('addProjectMember', () => {
-    it('should add member when user is owner', async () => {
+    it('should add member when caller is an admin', async () => {
       const input: AddProjectMemberInput = {
         userId: 'user-456',
         role: 'MEMBER',
       };
 
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(true);
       mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-456', passwordHash: 'hash' });
       mockFindProjectMember.mockReturnValue(null);
       mockFindProjectMembersWithDetails.mockReturnValue([mockMemberDetails]);
@@ -137,17 +145,29 @@ describe('Project Members Service', () => {
       expect(result).toEqual(mockMemberDetails);
     });
 
-    it('should throw ForbiddenError when user is not owner', async () => {
+    it('should throw ForbiddenError when a MEMBER calls it (even a project owner)', async () => {
       const input: AddProjectMemberInput = {
         userId: 'user-456',
         role: 'MEMBER',
       };
 
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(false);
+      mockIsProjectOwnerDb.mockReturnValue(true); // project owner, but not admin
 
       await expect(addProjectMember('project-123', input)).rejects.toThrow(ForbiddenError);
-      await expect(addProjectMember('project-123', input)).rejects.toThrow('Only project owners can add members');
+      await expect(addProjectMember('project-123', input)).rejects.toThrow('Only admins can perform this action');
+    });
+
+    it('should throw ForbiddenError when a VIEWER calls it', async () => {
+      const input: AddProjectMemberInput = {
+        userId: 'user-456',
+        role: 'MEMBER',
+      };
+
+      mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
+      mockFindProjectById.mockReturnValue(mockProject);
+
+      await expect(addProjectMember('project-123', input)).rejects.toThrow(ForbiddenError);
     });
 
     it('should throw NotFoundError when project does not exist', async () => {
@@ -168,8 +188,8 @@ describe('Project Members Service', () => {
         role: 'MEMBER',
       };
 
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(true);
       mockFindUserById.mockReturnValue(null);
 
       await expect(addProjectMember('project-123', input)).rejects.toThrow(NotFoundError);
@@ -182,8 +202,8 @@ describe('Project Members Service', () => {
         role: 'MEMBER',
       };
 
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(true);
       mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-456', passwordHash: 'hash' });
       mockFindProjectMember.mockReturnValue(mockMemberDetails);
 
@@ -193,9 +213,9 @@ describe('Project Members Service', () => {
   });
 
   describe('removeProjectMember', () => {
-    it('should remove member successfully', async () => {
+    it('should remove member successfully when caller is an admin', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(true);
       mockFindProjectMember.mockReturnValue(mockMemberDetails);
       mockCountProjectOwners.mockReturnValue(2);
       mockFindUnclosedIssuesByAssigneeInProject.mockReturnValue(0);
@@ -207,17 +227,17 @@ describe('Project Members Service', () => {
       expect(mockRemoveProjectMemberDb).toHaveBeenCalled();
     });
 
-    it('should throw ForbiddenError when user is not owner', async () => {
+    it('should throw ForbiddenError when a MEMBER calls it', async () => {
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(false);
+      mockIsProjectOwnerDb.mockReturnValue(true); // project owner, but not admin
 
       await expect(removeProjectMember('project-123', 'user-456')).rejects.toThrow(ForbiddenError);
-      await expect(removeProjectMember('project-123', 'user-456')).rejects.toThrow('Only project owners can remove members');
+      await expect(removeProjectMember('project-123', 'user-456')).rejects.toThrow('Only admins can perform this action');
     });
 
     it('should throw NotFoundError when member does not exist', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(true);
       mockFindProjectMember.mockReturnValue(null);
 
       await expect(removeProjectMember('project-123', 'user-456')).rejects.toThrow(NotFoundError);
@@ -225,8 +245,8 @@ describe('Project Members Service', () => {
     });
 
     it('should throw ValidationError when removing last owner', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(true);
       mockFindProjectMember.mockReturnValue({
         ...mockMemberDetails,
         role: 'OWNER',
@@ -238,8 +258,8 @@ describe('Project Members Service', () => {
     });
 
     it('should throw ValidationError when member has unclosed issues', async () => {
+      mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockIsProjectOwnerDb.mockReturnValue(true);
       mockFindProjectMember.mockReturnValue(mockMemberDetails);
       mockCountProjectOwners.mockReturnValue(2);
       mockFindUnclosedIssuesByAssigneeInProject.mockReturnValue(3);
@@ -257,7 +277,7 @@ describe('Project Members Service', () => {
           ...mockMemberDetails,
           id: 'member-456',
           userId: 'user-789',
-          displayName: 'Third User',
+          name: 'Third User',
           email: 'third@example.com',
         },
       ];

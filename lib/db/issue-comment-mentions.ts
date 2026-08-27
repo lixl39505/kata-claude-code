@@ -18,7 +18,7 @@ export interface CommentMentionData {
 }
 
 export interface CommentMentionWithDetails extends CommentMention {
-  displayName: string;
+  name: string;
   email: string;
 }
 
@@ -81,7 +81,7 @@ export function findMentionsByCommentId(
       icm.project_id as projectId,
       icm.mentioned_user_id as mentionedUserId,
       icm.created_at as createdAt,
-      u.name as displayName,
+      u.name,
       u.email
     FROM issue_comment_mentions icm
     JOIN users u ON icm.mentioned_user_id = u.id
@@ -111,7 +111,7 @@ export function findMentionsByIssueId(
       icm.project_id as projectId,
       icm.mentioned_user_id as mentionedUserId,
       icm.created_at as createdAt,
-      u.name as displayName,
+      u.name,
       u.email
     FROM issue_comment_mentions icm
     JOIN users u ON icm.mentioned_user_id = u.id

@@ -10,8 +10,11 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { createProject, createProjectFormSchema } from '@/lib/api/projects';
 import { friendlyApiError } from '@/lib/ui/errors';
+import { isAdmin } from '@/lib/ui/permissions';
+import { ErrorState } from '@/components/ui/states';
 import { FormActions, FormError, FormField, FormTextarea } from '@/components/ui/form';
 
 const DEFAULT_ERROR = 'Failed to create the project. Please try again.';
@@ -20,6 +23,7 @@ type FieldErrors = Partial<Record<'name' | 'key' | 'description', string>>;
 
 export function CreateProjectForm() {
   const router = useRouter();
+  const { user } = useAuth();
   const [name, setName] = useState('');
   const [key, setKey] = useState('');
   const [description, setDescription] = useState('');
@@ -38,7 +42,6 @@ export function CreateProjectForm() {
       key,
       description,
     });
-
     if (!parsed.success) {
       const errors: FieldErrors = {};
       for (const issue of parsed.error.issues) {
@@ -71,6 +74,17 @@ export function CreateProjectForm() {
       );
       setSubmitting(false);
     }
+  }
+
+  // Project creation is admin-only; direct URL access by others stops here
+  // (the backend would reject the request anyway).
+  if (!isAdmin(user)) {
+    return (
+      <ErrorState
+        title="No access"
+        description="Only admins can create projects."
+      />
+    );
   }
 
   return (

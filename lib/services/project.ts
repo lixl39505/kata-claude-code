@@ -4,12 +4,14 @@ import {
   createProject as createProjectDb,
   findProjectById,
   findProjectByOwnerAndKey,
+  listProjects as listProjectsDb,
   setProjectArchived,
 } from '@/lib/db/projects';
 import { addProjectMember as addProjectMemberDb, findProjectIdsByUserId } from '@/lib/db/project-members';
 import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 import { logInfo, getRequestId } from '@/lib/logger';
 import { requireAuthenticatedUser } from './auth';
+import { isAdmin, requireAdmin, canAccessProject } from './permissions';
 import { ConflictError, NotFoundError, ForbiddenError } from '@/lib/errors';
 import type { CreateProjectInput } from '@/lib/validators/project';
 
@@ -29,6 +31,9 @@ export async function createProject(data: CreateProjectInput): Promise<Project> 
 
   // Get current user
   const user = await requireAuthenticatedUser();
+
+  // Only admins can create projects
+  requireAdmin(user);
 
   // Check for duplicate key within user's projects
   const existingProject = findProjectByOwnerAndKey(db, user.id, data.key);
@@ -63,6 +68,11 @@ export async function listProjectsForCurrentUser(): Promise<Project[]> {
   // Get current user
   const user = await requireAuthenticatedUser();
 
+  // ADMIN sees every project; MEMBER / VIEWER only projects they belong to
+  if (isAdmin(user)) {
+    return listProjectsDb(db);
+  }
+
   // Get all project IDs where user is a member
   const memberProjectIds = findProjectIdsByUserId(db, user.id);
 
@@ -94,9 +104,8 @@ export async function getProjectByIdForCurrentUser(projectId: string): Promise<P
     throw new NotFoundError('Project');
   }
 
-  // Check if user is a member (owner or regular member)
-  const { isProjectMember } = await import('./project-members');
-  if (!isProjectMember(projectId, user.id)) {
+  // ADMIN accesses every project; others must be project members
+  if (!canAccessProject(user, projectId)) {
     throw new ForbiddenError('You do not have access to this project');
   }
 
@@ -116,11 +125,8 @@ export async function archiveProjectForCurrentUser(projectId: string): Promise<P
     throw new NotFoundError('Project');
   }
 
-  // Only project owners can archive
-  const { isProjectOwner } = await import('./project-members');
-  if (!isProjectOwner(projectId, user.id)) {
-    throw new ForbiddenError('Only project owners can archive a project');
-  }
+  // Only admins can archive projects (any project)
+  requireAdmin(user);
 
   // Idempotent: archiving an already archived project succeeds without side effects
   if (project.archived) {

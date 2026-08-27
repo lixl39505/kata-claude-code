@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+/**
+ * System-level user role.
+ * Single source of truth for the role enum (DB / services / API / UI all
+ * derive from this).
+ */
+export const userRoleSchema = z.enum(['ADMIN', 'MEMBER', 'VIEWER']);
+
+export type UserRole = z.infer<typeof userRoleSchema>;
+
 export const registerSchema = z.object({
   email: z.string().email('Invalid email format'),
   password: z

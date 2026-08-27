@@ -32,7 +32,7 @@ function makeNotification(overrides: Record<string, unknown> = {}) {
     projectKey: 'ONE',
     projectName: 'Project One',
     commentContent: 'please take a look @alice',
-    authorDisplayName: 'Bob',
+    authorName: 'Bob',
     ...overrides,
   };
 }
@@ -61,7 +61,7 @@ function mockList(payload: unknown, status = 200) {
 function withIds() {
   return listResult([
     makeNotification({ id: 'notif-1' }),
-    makeNotification({ id: 'notif-2', isRead: true, type: 'ASSIGNEE_CHANGED', commentId: null, commentContent: undefined, authorDisplayName: undefined }),
+    makeNotification({ id: 'notif-2', isRead: true, type: 'ASSIGNEE_CHANGED', commentId: null, commentContent: undefined, authorName: undefined }),
   ]);
 }
 
@@ -234,7 +234,7 @@ describe('NotificationList', () => {
           jsonResponse(
             listResult([
               makeNotification({ id: 'notif-1', isRead: read }),
-              makeNotification({ id: 'notif-2', isRead: true, type: 'ASSIGNEE_CHANGED', commentId: null, commentContent: undefined, authorDisplayName: undefined }),
+              makeNotification({ id: 'notif-2', isRead: true, type: 'ASSIGNEE_CHANGED', commentId: null, commentContent: undefined, authorName: undefined }),
             ])
           )
         );

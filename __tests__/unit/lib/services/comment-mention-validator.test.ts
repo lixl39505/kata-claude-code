@@ -21,7 +21,7 @@ describe('Comment Mention Validator', () => {
       role: 'OWNER' as const,
       createdAt: '2024-01-01T00:00:00.000Z',
       updatedAt: '2024-01-01T00:00:00.000Z',
-      displayName: 'John Doe',
+      name: 'John Doe',
       email: 'john.doe@example.com',
     },
     {
@@ -31,7 +31,7 @@ describe('Comment Mention Validator', () => {
       role: 'MEMBER' as const,
       createdAt: '2024-01-01T00:00:00.000Z',
       updatedAt: '2024-01-01T00:00:00.000Z',
-      displayName: 'Jane Smith',
+      name: 'Jane Smith',
       email: 'jane.smith@example.com',
     },
     {
@@ -41,7 +41,7 @@ describe('Comment Mention Validator', () => {
       role: 'MEMBER' as const,
       createdAt: '2024-01-01T00:00:00.000Z',
       updatedAt: '2024-01-01T00:00:00.000Z',
-      displayName: 'Bob Johnson',
+      name: 'Bob Johnson',
       email: 'bob.johnson@example.com',
     },
   ];
@@ -64,7 +64,7 @@ describe('Comment Mention Validator', () => {
       expect(result).toEqual([
         {
           userId: 'user-1',
-          displayName: 'John Doe',
+          name: 'John Doe',
         },
       ]);
     });
@@ -79,15 +79,15 @@ describe('Comment Mention Validator', () => {
       expect(result).toEqual([
         {
           userId: 'user-1',
-          displayName: 'John Doe',
+          name: 'John Doe',
         },
         {
           userId: 'user-2',
-          displayName: 'Jane Smith',
+          name: 'Jane Smith',
         },
         {
           userId: 'user-3',
-          displayName: 'Bob Johnson',
+          name: 'Bob Johnson',
         },
       ]);
     });
@@ -102,15 +102,15 @@ describe('Comment Mention Validator', () => {
       expect(result).toEqual([
         {
           userId: 'user-1',
-          displayName: 'John Doe',
+          name: 'John Doe',
         },
         {
           userId: 'user-2',
-          displayName: 'Jane Smith',
+          name: 'Jane Smith',
         },
         {
           userId: 'user-3',
-          displayName: 'Bob Johnson',
+          name: 'Bob Johnson',
         },
       ]);
     });
@@ -125,11 +125,11 @@ describe('Comment Mention Validator', () => {
       expect(result).toEqual([
         {
           userId: 'user-1',
-          displayName: 'John Doe',
+          name: 'John Doe',
         },
         {
           userId: 'user-2',
-          displayName: 'Jane Smith',
+          name: 'Jane Smith',
         },
       ]);
     });

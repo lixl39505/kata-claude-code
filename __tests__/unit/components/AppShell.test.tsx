@@ -74,6 +74,8 @@ describe('AppShell', () => {
       expect(screen.getByTestId('current-user-name')).toHaveTextContent('Alice');
     });
     expect(screen.getByTestId('current-user-email')).toHaveTextContent('alice@example.com');
+    // The system role is part of the unified User model and shown in the shell
+    expect(screen.getByTestId('current-user-role')).toHaveTextContent('Member');
     expect(screen.getByTestId('page-content')).toBeInTheDocument();
   });
 

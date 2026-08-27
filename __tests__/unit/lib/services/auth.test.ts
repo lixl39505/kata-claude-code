@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any */
 import { register, login, logout, getCurrentUser, requireAuthenticatedUser } from '@/lib/services/auth';
 import { ConflictError, UnauthenticatedError } from '@/lib/errors';
 
@@ -22,6 +21,7 @@ import { getDb } from '@/lib/db';
 import * as passwordModule from '@/lib/auth/password';
 import * as sessionModule from '@/lib/auth/session';
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 const mockGetDb = getDb as jest.MockedFunction<typeof getDb>;
 const mockHashPassword = passwordModule.hashPassword as jest.MockedFunction<typeof passwordModule.hashPassword>;
 const mockVerifyPassword = passwordModule.verifyPassword as jest.MockedFunction<typeof passwordModule.verifyPassword>;
@@ -44,6 +44,18 @@ describe('Auth Service', () => {
   });
 
   describe('register', () => {
+    // SQL-aware statement mock: COUNT queries return a user count, lookups
+    // return null (email not taken). The register service calls countUsers to
+    // bootstrap the first account as ADMIN.
+    function mockRegisterPrepare(userCount: number) {
+      mockDb.prepare.mockImplementation(((sql: string) => ({
+        run: jest.fn(() => ({})),
+        get: jest.fn(() =>
+          sql.includes('COUNT(*)') ? { count: userCount } : null
+        ),
+      })) as never);
+    }
+
     it('should register a new user successfully', async () => {
       const userData = {
         email: 'new@example.com',
@@ -51,11 +63,7 @@ describe('Auth Service', () => {
         name: 'New User',
       };
 
-      // Mock createUser to return a user
-      mockDb.prepare.mockReturnValue({
-        run: jest.fn(() => ({})),
-        get: jest.fn(() => null), // findUserByEmail returns null (user doesn't exist)
-      } as never);
+      mockRegisterPrepare(5);
 
       mockHashPassword.mockResolvedValue('hashed-password');
       mockCreateSession.mockResolvedValue(undefined);
@@ -68,6 +76,23 @@ describe('Auth Service', () => {
 
       expect(mockHashPassword).toHaveBeenCalledWith('PlainPassword123!');
       expect(mockCreateSession).toHaveBeenCalled();
+      // Not the first account -> MEMBER
+      expect(user.role).toBe('MEMBER');
+    });
+
+    it('should bootstrap the first registered user as ADMIN', async () => {
+      mockRegisterPrepare(0);
+
+      mockHashPassword.mockResolvedValue('hashed-password');
+      mockCreateSession.mockResolvedValue(undefined);
+
+      const user = await register({
+        email: 'first@example.com',
+        password: 'PlainPassword123!',
+        name: 'First User',
+      });
+
+      expect(user.role).toBe('ADMIN');
     });
 
     it('should throw ConflictError if email already exists', async () => {

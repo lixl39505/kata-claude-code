@@ -66,6 +66,7 @@
 /app
     /(app)/            # 受保护路由组（客户端守卫）
         layout.tsx     # AuthProvider + AuthGate + AppShell
+        admin/users/   # 用户角色管理页（仅 ADMIN 可见入口）
         dashboard/     # Dashboard 统计页（?projectId= 范围切换, 统计卡片跳转 /issues）
         notifications/
         issues/        # Issue 列表页（URL query 保存筛选）
@@ -78,6 +79,7 @@
     /login             # 登录页（最小登录表单）
     /page.tsx          # 跳转 /dashboard
 /components
+    /admin             # UserAdmin（用户列表 + 角色修改, 仅 ADMIN 显示管理控件）
     /auth              # AuthProvider / AuthGate / LoginForm
     /layout            # AppShell / MainNav
     /dashboard         # DashboardView / StatCard / CloseReasonBreakdown
@@ -87,14 +89,15 @@
     /ui                # 共享交互层: states(loading/error/empty, page/inline) / ConfirmDialog / feedback(Toast) / form(FormField・FormSelect・FormTextarea・FormError・required・hideLabel)
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
-    auth.ts            # fetchCurrentUser / loginUser / logoutUser
+    auth.ts            # fetchCurrentUser / loginUser / logoutUser（CurrentUser 含 role）
     notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
-    projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember
+    projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember（成员 name 字段）
     issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment / batchUpdateIssues / fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
-    users.ts           # fetchUsers（成员候选来源, 不含 passwordHash）
+    users.ts           # fetchUsers（{items,total}, 含 role, 不含 passwordHash）/ updateUserRole
 /lib/ui
     format.ts          # formatTime 等共享展示格式化工具（单一实现, 组件不得重复定义）
     errors.ts          # friendlyApiError: ApiError code → 用户文案统一映射（基础映射 + 业务 override）
+    permissions.ts     # 前端权限展示辅助（isAdmin / canWriteInProject / canChangeIssueState, 仅用于 UI 显隐, 不替代后端鉴权）
 ```
 
 前端调用边界：
@@ -103,18 +106,19 @@
 - 当前用户信息必须来自 Auth API (`/api/auth/me`), 禁止硬编码用户或绕过 Auth API 获取用户数据
 - `lib/api/client.ts` 消费后端统一错误结构 `{ code, message, details?, requestId? }`, 非 2xx 一律转为 `ApiClientError`（含 code/status）, 网络失败兜底为 `NETWORK_ERROR`
 - 前端错误展示按 code 映射友好文案, 不得渲染内部错误细节
-- `CurrentUser` 类型与 `/api/auth/me` 实际返回对齐：`{ id, email, name, createdAt, updatedAt }`. 用户级 role（Admin/Member/Viewer）尚未在后端实现, 前端不得虚构；待 RBAC 后端落地后再扩展该类型
-- Project UI 权限控制仅用于交互体验：创建入口对已登录用户可见（后端允许所有已登录用户创建）, 归档操作仅对 Project Owner 可见（由 members 列表推导）, 最终权限由 Service 层校验
-- Issue UI 权限控制同样仅用于体验：写操作（创建 / 状态 / 指派 / 评论）对项目成员可见（由 members 列表推导当前用户成员身份）, 非成员访问显示统一 Forbidden 状态; assignee 候选仅来自当前 Project 成员
+- `CurrentUser` 类型与 `/api/auth/me` 实际返回对齐（统一 User 模型）：`{ id, email, name, role, createdAt, updatedAt }`, `role` 为 `ADMIN | MEMBER | VIEWER`; 全栈统一使用 `name`, 不再使用 displayName
+- 前端权限判断统一使用 `lib/ui/permissions.ts`（系统 role + Project membership 推导）, 仅用于 UI 显隐：Project 创建 / 归档 / 成员管理 / 用户角色管理入口仅对 ADMIN 可见; Issue 状态按钮对 ADMIN 或 assignee 的 MEMBER 可见; VIEWER 隐藏全部业务写入口但保持完整只读能力; 最终鉴权由 Service 层执行, 前端判断不构成安全边界
+- Project UI 权限控制：创建入口与归档 / 成员管理操作仅对 ADMIN 显示; MEMBER / VIEWER 保持完整只读（成员列表可见）
+- Issue UI 权限控制：写操作（创建 / 状态 / 指派 / 评论）对 ADMIN 或项目成员 MEMBER 可见, 非成员访问显示统一 Forbidden 状态; assignee 候选仅来自当前 Project 成员
 - Issue 状态 / assignee 更新走乐观锁（expectedUpdatedAt）, 前端收到 CONFLICT 时提示数据已被其他操作更新并提供重新加载, 不得静默覆盖
 - Issue 详情路由 `/issues/:id` 依赖 `?projectId=` 定位（后端无单 ID 查询接口）; 列表筛选状态保存在 URL query, 刷新后可恢复
-- 评论权限为项目成员可读写（Service 层校验 isProjectMember）; UI 展示作者 / 时间 / 内容与 @ mentions, 不做富文本
-- 成员管理 UI 仅对 Project Owner 显示（添加 / 移除）; 候选用户来自 GET /api/users（需登录, Service 层剥离 passwordHash）; 重复添加 / 未关闭 Issue 阻塞 / 最后 Owner 保护等后端错误必须显式展示, 不得静默失败
+- 评论权限：ADMIN 可评论任意 Issue 并删除任意评论; MEMBER 可评论所属 Project 的 Issue 并删除自己的评论; VIEWER 只读（Service 层按 role + membership 校验）; UI 展示作者 / 时间 / 内容与 @ mentions（mention 使用 name）, 不做富文本
+- 成员管理 UI 仅对 ADMIN 显示（添加 / 移除）; 候选用户来自 GET /api/users（需登录, Service 层剥离 passwordHash, 返回 `{ items, total }` 含 role）; 重复添加 / 未关闭 Issue 阻塞 / 最后 Owner 保护等后端错误必须显式展示, 不得静默失败
 - 动态路由 params 在 Next 16 中为 Promise, 所有 route handler 必须使用 `params: Promise<...>` + await（旧式同步解构会得到 undefined 并导致 404）
 - 未读数同步策略：不引入全局状态框架, 使用窗口事件（components/notifications/unread-sync.ts）——已读操作成功后派发, UnreadCountBadge 监听并重新拉取后端真实 count; 失败不派发, 计数不会错误减少
 - 通知跳转约定：MENTION 通知跳转 `/issues/:issueId?projectId=…#comment-<commentId>`, IssueDetail 评论节点携带 `id="comment-<id>"` 锚点并滚动高亮; 目标资源无权限/不存在由 IssueDetail 统一 Forbidden / Not Found 状态兜底, 通知不绕过权限
 - Issue 列表状态唯一来源是 URL query（筛选 + 排序 + 视图模式 view=/sv= + 分页 offset）; 批量选择是仅存的本地状态, 且在 query 变化时清空
-- 批量操作约束：后端 `PATCH /api/issues` 事务原子（整体成功/失败）, UI 不得呈现部分成功; 批量关闭固定 closeReason COMPLETED（API 不支持传参, UI 文案明示）; 批量指派要求 assignee 是所有受影响 project 成员, UI 仅在选中项同属单一 project 时提供候选
+- 批量操作约束：后端 `PATCH /api/issues` 事务原子（整体成功/失败）, UI 不得呈现部分成功; 批量关闭固定 closeReason COMPLETED（API 不支持传参, UI 文案明示）; 批量指派要求 assignee 是所有受影响 project 成员, UI 仅在选中项同属单一 project 时提供候选; VIEWER 不显示批量选择（后端同样拒绝）; MEMBER 的批量状态变更逐条校验 assignee 归属
 - Saved View 保存的是筛选定义（filters 对象）, 不复制 Issue 数据; 使用视图查询时 Issue 权限边界仍然生效
 - Dashboard 前端约束：统计数字必须来自 Dashboard Stats API (`GET /api/issues/stats/dashboard`), 禁止前端拉取全部 Issue 自行聚合; 统计范围保存在 URL query `?projectId=`（与 Issue 列表筛选同一约定）, 范围候选仅来自当前用户可访问 Project 列表; 范围失效（失去权限 / 不存在）时显示统一 Not Found 状态, 不以全 0 误导; closeReason 分布按后端枚举固定顺序展示并对缺失项补 0, 后端返回未知枚举值时原样渲染、不静默修正; closeReason 统计项不提供列表跳转（Issue 查询 API 不支持 closeReason 筛选）; Total / Open / Closed 卡片跳转复用 Issue 列表 URL query（state + projectId）
 - Issue Activity（审计日志）前端约束：Activity 区块为只读系统记录, 与评论区在结构上明确区分（独立 section / 扁平列表, 无写入口）; 数据来自 `GET /api/projects/:projectId/issues/:issueId/audit-logs`, action 文案映射以 `lib/db/issue-audit-logs.ts` 的 AuditLogAction 为准, 未知 action 原样展示原始名称兜底; 操作人名称复用详情页已加载的 members, 解析不到时退化展示 actorId, 不新增用户信息 API; 时间展示统一使用 `lib/ui/format.ts` 的 `formatTime`; 加载更多以 `offset=items.length` 追加并在 `items.length >= total` 后停止; Issue 切换时清理旧 Activity 状态; Activity 仅在详情 ready 后渲染, 无权限由详情页 FORBIDDEN / NOT_FOUND 整页状态兜底（不发起无效加载）
@@ -208,10 +212,12 @@ flowchart TB
         NotificationAPI["Notification API<br/>list / unread-count / mark read / batch read"]
         HealthAPI["Health API<br/>GET /api/health (no auth)"]
         UserAPI["User API<br/>GET /api/users (member candidates)"]
+        UserRoleAPI["User Role API<br/>PATCH /api/users/:id/role (admin only)"]
     end
 
     subgraph Validation["校验层"]
         AuthValidator["Auth Validators"]
+        UserValidator["User Validators<br/>(role update, uuid params)"]
         ProjectValidator["Project Validators"]
         ProjectMemberValidator["Project Member Validators"]
         IssueValidator["Issue Validators<br/>(preset views, stats)"]
@@ -257,6 +263,7 @@ flowchart TB
 
     AuthAPI --> AuthValidator
     AuthAPI --> AuthService
+    UserRoleAPI --> UserValidator
 
     ProjectAPI --> ProjectValidator
     ProjectAPI --> ProjectService
@@ -270,8 +277,8 @@ flowchart TB
     IssueStatsAPI --> IssueValidator
     IssueStatsAPI --> IssueService
 
-    StatusAPI --> StatusValidator
-    StatusAPI --> IssueStatusService
+    StateAPI --> StateValidator
+    StateAPI --> IssueStateService
 
     CommentAPI --> CommentValidator
     CommentAPI --> CommentService
@@ -316,9 +323,12 @@ flowchart TB
     AuditService --> DBLayer
 
     HealthAPI --> HealthService
-    UserAPI --> UserService["User Service"]
+    UserAPI --> UserService["User Service<br/>list / role management"]
+    UserRoleAPI --> UserService
     UserService --> AuthModule
+    UserService --> PermissionRules["Permission Helpers<br/>lib/services/permissions.ts"]
     UserService --> DBLayer
+    UserService --> AuditService
     HealthService --> DBLayer
     DBLayer --> MigrationRunner
     MigrationRunner --> LoggerModule
@@ -335,30 +345,40 @@ flowchart TB
 
 ## 权限模型
 
-角色：
+系统级角色（users.role, 固定枚举）：
 
-- Admin
-- Member
-- Viewer
+- ADMIN
+- MEMBER
+- VIEWER
+
+Project 成员关系（project_members.role）：
+
 - Project Owner（项目所有者）
 - Project Member（项目成员）
 
 规则：
 
-- 权限策略为硬编码
-- 所有写操作必须鉴权
-- 最终权限校验必须在 services 层执行
-- 所有认证逻辑必须复用已有认证能力（位于 `./lib/service/auth）
-- 必须通过统一方法获取当前用户信息（如 `getCurrentUser`）. 禁止从 request 中手动解析用户信息
+- 权限策略为硬编码（`lib/services/permissions.ts` 为唯一权限规则实现, 各 Service 调用）
+- 系统级 role 决定能力类型, Project membership 决定 MEMBER / VIEWER 的数据边界, 两者同时生效
+- ADMIN 跨 Project 访问全部数据; MEMBER / VIEWER 必须是 Project 成员才能访问该 Project 资源
+- 所有写操作必须鉴权; VIEWER 对所有业务写操作返回 FORBIDDEN
+- 最终权限校验必须在 services 层执行; API 层不得自行拼接权限规则; 前端权限判断（`lib/ui/permissions.ts`）仅用于 UI 显隐
+- 所有认证逻辑必须复用已有认证能力（位于 `./lib/services/auth`）
+- 必须通过统一方法获取当前用户信息（如 `getCurrentUser` / `requireAuthenticatedUser`, 返回含 role）. 禁止从 request 中手动解析用户信息或信任请求中的 role
 
-项目访问控制：
+操作边界：
 
-- Project 创建者自动成为 Project Owner
-- Project Owner 可添加/移除 Project Member
-- Project Owner 可归档 Project（幂等, 归档写入审计日志）
-- Project Owner 和 Project Member 可访问该 Project 下的所有资源
-- Project Member 可创建 Issue / 变更状态 / 修改 assignee / 读写评论
-- 非 Project 成员不可访问 Project 下的任何资源
+- Project 创建 / 归档：仅 ADMIN
+- Project 成员添加 / 移除：仅 ADMIN（保留最后 Owner 保护与未关闭 Issue 阻塞）
+- Issue 创建：ADMIN 任意 Project; MEMBER 所属 Project
+- Issue 编辑（title / description）：ADMIN 任意; MEMBER 仅自己创建的
+- Issue 状态变更：ADMIN 任意; MEMBER 仅自己负责（assignee）的
+- Issue 指派：ADMIN 任意; MEMBER 所属 Project 内
+- 评论创建：ADMIN 任意; MEMBER 所属 Project 内
+- 评论删除：ADMIN 任意; MEMBER 仅自己的
+- 批量操作：ADMIN 直接允许; MEMBER 逐条校验（状态变更要求 assignee）; VIEWER 禁止
+- 用户角色管理：仅 ADMIN; 系统至少保留一名 ADMIN（降级最后一名 ADMIN 返回 VALIDATION_ERROR）; 角色由服务端控制, 注册不接受 role 字段
+- 注册引导：全新系统第一个注册用户为 ADMIN, 其后为 MEMBER
 - Issue assignee 必须是该 Project 的 Member
 - Project 至少需要保留一名 Owner
 
@@ -401,6 +421,7 @@ flowchart TB
 - PROJECT_MEMBER_REMOVED
 - ISSUE_COMMENT_DELETED
 - PROJECT_ARCHIVED
+- USER_ROLE_CHANGED
 
 规则：
 
@@ -408,7 +429,7 @@ flowchart TB
 - 审计日志只允许追加
 - 审计日志不得修改或删除
 - 审计日志必须在 service 层写入; 禁止在 API 层拼接或写入审计数据
-- 审计日志支持 project-level 操作（issue_id 可为空）和 issue-level 操作（issue_id 必须存在）
+- 审计日志支持 issue-level 操作（issue_id 必须存在）、project-level 操作（issue_id 可为空）和 system-level 操作（issue_id 与 project_id 均可为空, 如 USER_ROLE_CHANGED, 记录 from_role / to_role）
 
 ## 事务一致性
 
@@ -422,6 +443,7 @@ flowchart TB
 - 删除 Issue 评论 + mention 清理（级联）+ 审计日志
 - 添加 Project 成员 + 审计日志
 - 移除 Project 成员 + 审计日志
+- 用户角色变更 + USER_ROLE_CHANGED 审计日志
 - 批量更新 Issue + 每条审计记录
 
 事务规则：
@@ -569,12 +591,18 @@ Logger 模块提供结构化日志记录功能，位于 `lib/logger/`：
   - Notification 表：(userId, isRead), createdAt
   - AuditLog 表：issueId, createdAt
 - 索引必须通过 migration 创建，使用 IF NOT EXISTS 保证幂等性
+- RBAC 相关迁移：
+  - 009_add_user_role：users 增加 role（NOT NULL, 默认 MEMBER）; 现有用户按注册时间最早者迁移为 ADMIN, 其余 MEMBER; users 表因多表 FK CASCADE 引用不做重建, 枚举约束由应用层（Zod + Service）保证
+  - 010_remove_other_close_reason：历史 closeReason OTHER 迁移为 NOT_PLANNED（幂等 UPDATE）
+  - 011_extend_audit_logs_for_role_change：issue_audit_logs 重建, project_id 可空 + from_role/to_role 列 + USER_ROLE_CHANGED 动作
+  - 全新系统无历史用户时, 由注册服务引导首个用户为 ADMIN
 
 ## 核心实体
 
 ### User (用户)
-- id, email, name, role
-- 用于系统认证和权限控制
+- id, email, name, role, createdAt, updatedAt
+- 用于系统认证和权限控制; role 为固定枚举 ADMIN / MEMBER / VIEWER, 非空
+- 全栈统一使用 name 字段（DB / Service / API / 前端）, 不使用 displayName
 
 ### Project (项目)
 - id, name, key, description, ownerId, archived

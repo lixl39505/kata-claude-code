@@ -719,4 +719,37 @@ describe('Issue Validators', () => {
       expect(PRESET_VIEW_KEYS.CLOSED_ISSUES).toBe('CLOSED_ISSUES');
     });
   });
+
+  describe('closeReason enum boundaries (OTHER removal)', () => {
+    it('rejects OTHER as a closeReason with a validation error', () => {
+      const result = updateIssueStateSchema.safeParse({
+        state: 'CLOSED',
+        closeReason: 'OTHER',
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      expect(result.success).toBe(false);
+    });
+
+    it('accepts every legal closeReason value', () => {
+      for (const closeReason of ['COMPLETED', 'NOT_PLANNED', 'DUPLICATE']) {
+        const result = updateIssueStateSchema.safeParse({
+          state: 'CLOSED',
+          closeReason,
+          expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+        });
+        expect(result.success).toBe(true);
+      }
+    });
+
+    it('rejects closeReason when state is OPEN', () => {
+      const result = updateIssueStateSchema.safeParse({
+        state: 'OPEN',
+        closeReason: 'COMPLETED',
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      expect(result.success).toBe(false);
+    });
+  });
 });

@@ -13,6 +13,27 @@ import {
   fakeCurrentUser,
 } from '@/__tests__/unit/helpers/fetch-mocks';
 
+
+// Auth context mock: role is switchable per test via mockAuthRole
+let mockAuthRole: 'ADMIN' | 'MEMBER' | 'VIEWER' = 'MEMBER';
+jest.mock('@/components/auth/AuthProvider', () => ({
+  useAuth: () => ({
+    status: 'authenticated',
+    user: {
+      id: 'user-1',
+      email: 'current@example.com',
+      name: 'Current User',
+      role: mockAuthRole,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    refresh: jest.fn(),
+    signOut: jest.fn(),
+  }),
+  // Pass-through for tests that still wrap the component in a provider
+  AuthProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+
 jest.mock('next/navigation', () => ({
   usePathname: () => '/issues/issue-1',
   useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
@@ -45,7 +66,7 @@ function makeIssue(overrides: Record<string, unknown> = {}) {
     status: 'OPEN',
     closeReason: null,
     createdById: 'user-1',
-    assigneeId: 'user-2',
+    assigneeId: 'user-1',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -72,7 +93,7 @@ const members = {
       projectId: 'project-1',
       userId: 'user-1',
       role: 'OWNER',
-      displayName: 'Alice',
+      name: 'Alice',
       email: 'alice@example.com',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -82,7 +103,7 @@ const members = {
       projectId: 'project-1',
       userId: 'user-2',
       role: 'MEMBER',
-      displayName: 'Bob',
+      name: 'Bob',
       email: 'bob@example.com',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -210,7 +231,7 @@ describe('IssueDetail', () => {
             id: 'comment-2',
             authorId: 'user-1',
             content: 'Thanks @bob for the report',
-            mentions: [{ userId: 'user-2', displayName: 'Bob' }],
+            mentions: [{ userId: 'user-2', name: 'Bob' }],
           }),
         ],
       })
@@ -227,7 +248,7 @@ describe('IssueDetail', () => {
     expect(screen.getByTestId('mention-comment-2-user-2')).toHaveTextContent('@Bob');
 
     // assignee select shows the current assignee
-    expect(screen.getByTestId('assignee-select')).toHaveValue('user-2');
+    expect(screen.getByTestId('assignee-select')).toHaveValue('user-1');
   });
 
   it('closes an open issue with the chosen close reason', async () => {
@@ -411,6 +432,26 @@ describe('IssueDetail', () => {
         path === '/api/projects/project-1/issues/issue-1/comments' && init?.method === 'POST'
     ) as [string, RequestInit];
     expect(JSON.parse(String(postCall[1].body))).toEqual({ content: 'Fixed in main' });
+  });
+
+  it('shows a fully read-only page for viewers (reads still work)', async () => {
+    mockAuthRole = 'VIEWER';
+    fetchMock.mockImplementation(mockApi());
+    renderDetail();
+
+    await screen.findByText('First issue');
+
+    // Reads work
+    expect(screen.getByTestId('issue-description')).toBeInTheDocument();
+    expect(screen.getByTestId('issue-comments')).toBeInTheDocument();
+
+    // Every write entry is hidden
+    expect(screen.queryByTestId('close-issue-button')).toBeNull();
+    expect(screen.queryByTestId('reopen-issue-button')).toBeNull();
+    expect(screen.queryByTestId('close-reason-form')).toBeNull();
+    expect(screen.queryByTestId('assignee-select')).toBeNull();
+    expect(screen.queryByTestId('comment-form')).toBeNull();
+    expect(screen.queryByTestId('submit-comment')).toBeNull();
   });
 
   it('hides write actions for users who are not project members', async () => {

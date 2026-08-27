@@ -17,6 +17,7 @@ export function createTestDb(): Database.Database {
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
       name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'MEMBER' CHECK (role IN ('ADMIN', 'MEMBER', 'VIEWER')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -94,6 +95,7 @@ export function createTestUser(overrides?: Partial<User>): User {
     email: overrides?.email || 'test@example.com',
     passwordHash: overrides?.passwordHash || 'test-hash',
     name: overrides?.name || 'Test User',
+    role: overrides?.role || 'MEMBER',
     createdAt: overrides?.createdAt || now,
     updatedAt: overrides?.updatedAt || now,
   };
@@ -105,6 +107,7 @@ export function createTestUserData(overrides?: Partial<UserData>): UserData {
     email: overrides?.email || 'test@example.com',
     passwordHash: overrides?.passwordHash || 'test-hash',
     name: overrides?.name || 'Test User',
+    role: overrides?.role || 'MEMBER',
   };
 }
 

@@ -25,9 +25,13 @@ export async function GET(
     // Get filters from saved view (includes ownership check)
     const filters = await getFiltersFromSavedView(id);
 
-    // Merge saved view filters with query parameters for pagination
+    // Merge saved view filters with query parameters for pagination.
+    // Saved filters are parsed straight from JSON (no Zod defaults applied),
+    // so absent sort fields must be defaulted here.
     const mergedFilters = {
       ...filters,
+      sortBy: filters.sortBy ?? 'createdAt',
+      order: filters.order ?? 'desc',
       limit: validatedQuery.limit,
       offset: validatedQuery.offset,
     };

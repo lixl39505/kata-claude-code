@@ -62,6 +62,8 @@ export interface IssueFilters {
   assigneeId?: string;
   limit?: number;
   offset?: number;
+  sortBy?: 'createdAt';
+  order?: 'asc' | 'desc';
 }
 
 export interface CreateIssueInput {
@@ -118,6 +120,8 @@ function issueFiltersToQuery(filters: IssueFilters): string {
   if (filters.assigneeId) params.set('assigneeId', filters.assigneeId);
   params.set('limit', String(filters.limit ?? PAGE_SIZE));
   params.set('offset', String(filters.offset ?? 0));
+  if (filters.sortBy) params.set('sortBy', filters.sortBy);
+  if (filters.order) params.set('order', filters.order);
   return params.toString();
 }
 
@@ -221,4 +225,137 @@ export function createComment(
       body: input,
     }
   );
+}
+
+// ---------------------------------------------------------------------------
+// Batch operations
+// ---------------------------------------------------------------------------
+
+export interface BatchUpdateIssuesInput {
+  issueIds: string[];
+  state?: IssueState;
+  assigneeId?: string | null;
+}
+
+/**
+ * Batch-update issues (state and/or assignee). Atomic: either all issues are
+ * updated or none. Batch closing always uses closeReason COMPLETED — the
+ * backend batch endpoint does not accept a close reason.
+ *
+ * @throws {ApiClientError} FORBIDDEN when the user lacks access to any issue,
+ * or when the assignee is not a member of every affected project
+ */
+export function batchUpdateIssues(
+  input: BatchUpdateIssuesInput
+): Promise<{ success: boolean; updatedCount: number }> {
+  return apiFetch('/api/issues', { method: 'PATCH', body: input });
+}
+
+// ---------------------------------------------------------------------------
+// Preset views
+// ---------------------------------------------------------------------------
+
+export type PresetViewKey = 'MY_ISSUES' | 'OPEN_ISSUES' | 'CLOSED_ISSUES';
+
+export interface PresetView {
+  key: PresetViewKey;
+  name: string;
+  description: string;
+}
+
+/**
+ * List the preset views supported by the backend.
+ */
+export function fetchPresetViews(): Promise<{ items: PresetView[] }> {
+  return apiFetch<{ items: PresetView[] }>('/api/issues/views');
+}
+
+/**
+ * Load the issue results of a preset view (paginated).
+ *
+ * @throws {ApiClientError} VALIDATION_ERROR for unknown keys
+ */
+export function fetchPresetViewResults(
+  key: PresetViewKey,
+  params: { limit?: number; offset?: number } = {}
+): Promise<{
+  view: { key: string; name: string };
+  items: Issue[];
+  total: number;
+}> {
+  const query = new URLSearchParams();
+  query.set('limit', String(params.limit ?? PAGE_SIZE));
+  query.set('offset', String(params.offset ?? 0));
+  return apiFetch(`/api/issues/views/${key}?${query.toString()}`);
+}
+
+// ---------------------------------------------------------------------------
+// Saved views
+// ---------------------------------------------------------------------------
+
+export interface SavedViewFilters {
+  projectId?: string;
+  state?: IssueState;
+  assigneeId?: string;
+  sortBy?: 'createdAt';
+  order?: 'asc' | 'desc';
+}
+
+export interface SavedViewWithFilters {
+  id: string;
+  userId: string;
+  name: string;
+  filtersJson: string;
+  filters: SavedViewFilters;
+  createdAt: string;
+}
+
+/**
+ * List the current user's saved views (with parsed filters).
+ */
+export function fetchSavedViews(): Promise<{
+  items: SavedViewWithFilters[];
+  total: number;
+}> {
+  return apiFetch('/api/issues/saved-views');
+}
+
+/**
+ * Save the given filters as a named personal view.
+ *
+ * @throws {ApiClientError} VALIDATION_ERROR when the name is empty or already used
+ */
+export function createSavedView(input: {
+  name: string;
+  filters: SavedViewFilters;
+}): Promise<{ id: string; name: string }> {
+  return apiFetch('/api/issues/saved-views', {
+    method: 'POST',
+    body: input,
+  });
+}
+
+/**
+ * Delete one of the current user's saved views.
+ *
+ * @throws {ApiClientError} NOT_FOUND / FORBIDDEN for views owned by others
+ */
+export function deleteSavedView(id: string): Promise<{ success: boolean }> {
+  return apiFetch(`/api/issues/saved-views/${id}`, { method: 'DELETE' });
+}
+
+/**
+ * Query issues using a saved view's filters (paginated). Only the owner's
+ * views are accessible; issue permission boundaries still apply.
+ *
+ * @throws {ApiClientError} NOT_FOUND / FORBIDDEN for views owned by others
+ */
+export function fetchSavedViewIssues(
+  id: string,
+  params: { limit?: number; offset?: number } = {}
+): Promise<{ items: Issue[]; total: number }> {
+  const query = new URLSearchParams();
+  query.set('limit', String(params.limit ?? PAGE_SIZE));
+  query.set('offset', String(params.offset ?? 0));
+  return apiFetch(`/api/issues/saved-views/${id}/issues?${query.toString()}`);
 }

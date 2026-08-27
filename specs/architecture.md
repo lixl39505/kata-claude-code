@@ -81,14 +81,14 @@
     /layout            # AppShell / MainNav
     /notifications     # UnreadCountBadge / NotificationList / unread-sync(窗口事件)
     /projects          # ProjectList / CreateProjectForm / ProjectDetail / ProjectMembers
-    /issues            # IssueList / CreateIssueForm / IssueDetail
+    /issues            # IssueList / CreateIssueForm / IssueDetail / IssueViewTabs / IssueBatchBar
     /ui                # LoadingState / ErrorState / EmptyState / FormField 等表单组件
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
     auth.ts            # fetchCurrentUser / loginUser / logoutUser
     notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember
-    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment
+    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment / batchUpdateIssues / preset・saved view 函数
     users.ts           # fetchUsers（成员候选来源, 不含 passwordHash）
 ```
 
@@ -108,6 +108,9 @@
 - 动态路由 params 在 Next 16 中为 Promise, 所有 route handler 必须使用 `params: Promise<...>` + await（旧式同步解构会得到 undefined 并导致 404）
 - 未读数同步策略：不引入全局状态框架, 使用窗口事件（components/notifications/unread-sync.ts）——已读操作成功后派发, UnreadCountBadge 监听并重新拉取后端真实 count; 失败不派发, 计数不会错误减少
 - 通知跳转约定：MENTION 通知跳转 `/issues/:issueId?projectId=…#comment-<commentId>`, IssueDetail 评论节点携带 `id="comment-<id>"` 锚点并滚动高亮; 目标资源无权限/不存在由 IssueDetail 统一 Forbidden / Not Found 状态兜底, 通知不绕过权限
+- Issue 列表状态唯一来源是 URL query（筛选 + 排序 + 视图模式 view=/sv= + 分页 offset）; 批量选择是仅存的本地状态, 且在 query 变化时清空
+- 批量操作约束：后端 `PATCH /api/issues` 事务原子（整体成功/失败）, UI 不得呈现部分成功; 批量关闭固定 closeReason COMPLETED（API 不支持传参, UI 文案明示）; 批量指派要求 assignee 是所有受影响 project 成员, UI 仅在选中项同属单一 project 时提供候选
+- Saved View 保存的是筛选定义（filters 对象）, 不复制 Issue 数据; 使用视图查询时 Issue 权限边界仍然生效
 
 认证保护约束：
 

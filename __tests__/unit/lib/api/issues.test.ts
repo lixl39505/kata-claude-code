@@ -10,6 +10,13 @@ import {
   updateIssueAssignee,
   fetchComments,
   createComment,
+  batchUpdateIssues,
+  fetchPresetViews,
+  fetchPresetViewResults,
+  fetchSavedViews,
+  createSavedView,
+  deleteSavedView,
+  fetchSavedViewIssues,
 } from '@/lib/api/issues';
 import { installFetchMock, jsonResponse } from '@/__tests__/unit/helpers/fetch-mocks';
 
@@ -172,6 +179,170 @@ describe('issue API client', () => {
       expect(init.body).toBe(
         JSON.stringify({ assigneeId: null, expectedUpdatedAt: '2026-01-01T00:00:00.000Z' })
       );
+    });
+  });
+
+  describe('batchUpdateIssues', () => {
+    it('PATCHes /api/issues with the batch payload', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ success: true, updatedCount: 3 }));
+
+      const result = await batchUpdateIssues({
+        issueIds: ['issue-1', 'issue-2', 'issue-3'],
+        state: 'CLOSED',
+      });
+
+      expect(result.updatedCount).toBe(3);
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/issues');
+      expect(init.method).toBe('PATCH');
+      expect(init.body).toBe(
+        JSON.stringify({ issueIds: ['issue-1', 'issue-2', 'issue-3'], state: 'CLOSED' })
+      );
+    });
+
+    it('accepts an assignee payload (null clears)', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ success: true, updatedCount: 1 }));
+
+      await batchUpdateIssues({ issueIds: ['issue-1'], assigneeId: null });
+
+      const [, init] = calledRequest();
+      expect(JSON.parse(String(init.body))).toEqual({ issueIds: ['issue-1'], assigneeId: null });
+    });
+
+    it('propagates forbidden errors for cross-project assignees', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          { code: 'FORBIDDEN', message: 'Assignee must be a member of all affected projects' },
+          403
+        )
+      );
+
+      await expect(
+        batchUpdateIssues({ issueIds: ['issue-1'], assigneeId: 'user-2' })
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+  });
+
+  describe('preset views', () => {
+    it('fetchPresetViews GETs /api/issues/views', async () => {
+      const body = { items: [{ key: 'MY_ISSUES', name: 'My Issues', description: 'd' }] };
+      fetchMock.mockResolvedValue(jsonResponse(body));
+
+      const result = await fetchPresetViews();
+
+      expect(result).toEqual(body);
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/issues/views');
+      expect(init.method).toBeUndefined();
+    });
+
+    it('fetchPresetViewResults GETs paginated results by key', async () => {
+      const body = {
+        view: { key: 'MY_ISSUES', name: 'My Issues' },
+        items: [],
+        total: 0,
+      };
+      fetchMock.mockResolvedValue(jsonResponse(body));
+
+      const result = await fetchPresetViewResults('MY_ISSUES', { limit: 10, offset: 20 });
+
+      expect(result).toEqual(body);
+      const [path] = calledRequest();
+      expect(path).toBe('/api/issues/views/MY_ISSUES?limit=10&offset=20');
+    });
+
+    it('propagates validation errors for unknown keys', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'VALIDATION_ERROR', message: 'Invalid key' }, 400)
+      );
+
+      await expect(fetchPresetViewResults('MY_ISSUES')).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+      });
+    });
+  });
+
+  describe('saved views', () => {
+    it('fetchSavedViews GETs the user views with parsed filters', async () => {
+      const body = {
+        items: [
+          {
+            id: 'sv-1',
+            userId: 'user-1',
+            name: 'My open work',
+            filtersJson: '{}',
+            filters: { state: 'OPEN' },
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        total: 1,
+      };
+      fetchMock.mockResolvedValue(jsonResponse(body));
+
+      const result = await fetchSavedViews();
+
+      expect(result).toEqual(body);
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/issues/saved-views');
+      expect(init.method).toBeUndefined();
+    });
+
+    it('createSavedView POSTs name and filters', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ id: 'sv-2', name: 'Backlog' }, 201));
+
+      const result = await createSavedView({
+        name: 'Backlog',
+        filters: { state: 'OPEN', order: 'asc' },
+      });
+
+      expect(result).toEqual({ id: 'sv-2', name: 'Backlog' });
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/issues/saved-views');
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(String(init.body))).toEqual({
+        name: 'Backlog',
+        filters: { state: 'OPEN', order: 'asc' },
+      });
+    });
+
+    it('propagates duplicate-name validation errors', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'VALIDATION_ERROR', message: 'A view with this name already exists' }, 400)
+      );
+
+      await expect(
+        createSavedView({ name: 'dup', filters: {} })
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    });
+
+    it('deleteSavedView DELETEs the view', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ success: true }));
+
+      const result = await deleteSavedView('sv-1');
+
+      expect(result).toEqual({ success: true });
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/issues/saved-views/sv-1');
+      expect(init.method).toBe('DELETE');
+    });
+
+    it('fetchSavedViewIssues GETs paginated view results', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ items: [], total: 0 }));
+
+      await fetchSavedViewIssues('sv-1', { limit: 5, offset: 10 });
+
+      const [path] = calledRequest();
+      expect(path).toBe('/api/issues/saved-views/sv-1/issues?limit=5&offset=10');
+    });
+
+    it('propagates not-found for other users views', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'NOT_FOUND', message: 'Saved view not found' }, 404)
+      );
+
+      await expect(fetchSavedViewIssues('sv-404')).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
     });
   });
 

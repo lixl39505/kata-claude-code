@@ -5,16 +5,17 @@ import { issueFiltersSchema, batchUpdateIssuesSchema } from '@/lib/validators/is
 
 export async function GET(request: NextRequest) {
   try {
-    // Extract query parameters
+    // Extract query parameters (absent params must be undefined, not null —
+    // the Zod schemas use .optional() which rejects null)
     const searchParams = request.nextUrl.searchParams;
     const filters = {
       projectId: searchParams.get('projectId') || undefined,
-      state: searchParams.get('state') as 'OPEN' | 'CLOSED' | undefined,
+      state: (searchParams.get('state') as 'OPEN' | 'CLOSED' | null) || undefined,
       assigneeId: searchParams.get('assigneeId') || undefined,
       limit: searchParams.get('limit') || undefined,
       offset: searchParams.get('offset') || undefined,
-      sortBy: searchParams.get('sortBy') as 'createdAt' | undefined,
-      order: searchParams.get('order') as 'asc' | 'desc' | undefined,
+      sortBy: (searchParams.get('sortBy') as 'createdAt' | null) || undefined,
+      order: (searchParams.get('order') as 'asc' | 'desc' | null) || undefined,
     };
 
     // Validate filters

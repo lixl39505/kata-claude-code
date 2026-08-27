@@ -110,7 +110,8 @@ describe('CreateIssueForm', () => {
     await user.type(screen.getByLabelText('Title'), 'First issue');
     await user.click(screen.getByTestId('submit-create-issue'));
 
-    expect(await screen.findByTestId('form-error')).toHaveTextContent('Please select a project.');
+    // Field-level error next to the select (not a form-level error)
+    expect(await screen.findByTestId('form-field-projectId')).toHaveTextContent('Please select a project.');
     expect(fetchMock).not.toHaveBeenCalledWith('/api/projects/project-1/issues', expect.anything());
   });
 

@@ -5,6 +5,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ProjectMembers } from '@/components/projects/ProjectMembers';
+import { FeedbackProvider } from '@/components/ui/feedback';
 import type { ProjectMember } from '@/lib/api/projects';
 import { installFetchMock, jsonResponse } from '@/__tests__/unit/helpers/fetch-mocks';
 
@@ -44,12 +45,14 @@ function renderMembers(
   return {
     onRefresh,
     ...render(
-      <ProjectMembers
-        projectId="project-1"
-        members={members}
-        isOwner={isOwner}
-        onRefresh={onRefresh}
-      />
+      <FeedbackProvider>
+        <ProjectMembers
+          projectId="project-1"
+          members={members}
+          isOwner={isOwner}
+          onRefresh={onRefresh}
+        />
+      </FeedbackProvider>
     ),
   };
 }
@@ -59,7 +62,6 @@ describe('ProjectMembers', () => {
 
   beforeEach(() => {
     fetchMock = installFetchMock();
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
     fetchMock.mockImplementation((path: string) => {
       if (path === '/api/users') return Promise.resolve(jsonResponse(users));
       return Promise.resolve(jsonResponse({}));
@@ -180,21 +182,30 @@ describe('ProjectMembers', () => {
 
     await user.click(screen.getByTestId('remove-member-user-2'));
 
-    expect(window.confirm).toHaveBeenCalledWith('Remove Bob from this project?');
+    // Confirmation dialog names the member before the request goes out
+    expect(await screen.findByTestId('confirm-dialog')).toHaveTextContent(
+      'Bob will lose access to this project.'
+    );
+    await user.click(screen.getByTestId('confirm-dialog-confirm'));
+
     await waitFor(() => {
       expect(onRefresh).toHaveBeenCalled();
     });
+    expect(await screen.findByTestId('toast')).toHaveTextContent('Member removed.');
   });
 
   it('does not call the API when the removal confirmation is cancelled', async () => {
     const user = userEvent.setup();
-    jest.spyOn(window, 'confirm').mockReturnValue(false);
 
     renderMembers([ownerMember, normalMember]);
 
     await user.click(screen.getByTestId('remove-member-user-2'));
 
+    await screen.findByTestId('confirm-dialog');
+    await user.click(screen.getByTestId('confirm-dialog-cancel'));
+
     expect(fetchMock.mock.calls.filter(([path]) => path.includes('/members/'))).toHaveLength(0);
+    expect(screen.queryByTestId('confirm-dialog')).toBeNull();
   });
 
   it('surfaces the backend error when the member still has unclosed issues', async () => {
@@ -218,10 +229,13 @@ describe('ProjectMembers', () => {
     renderMembers([ownerMember, normalMember]);
 
     await user.click(screen.getByTestId('remove-member-user-2'));
+    await user.click(await screen.findByTestId('confirm-dialog-confirm'));
 
-    expect(await screen.findByTestId('remove-member-error')).toHaveTextContent(
+    // Backend VALIDATION_ERROR copy surfaces inside the open dialog
+    expect(await screen.findByTestId('confirm-dialog-error')).toHaveTextContent(
       'Cannot remove member with 2 unclosed issue(s) assigned'
     );
+    expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument();
   });
 
   it('hides the remove button for the last owner', () => {

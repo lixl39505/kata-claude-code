@@ -11,32 +11,14 @@ import type { FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createIssue, createIssueFormSchema } from '@/lib/api/issues';
-import { ApiClientError } from '@/lib/api/client';
 import { fetchProjects } from '@/lib/api/projects';
 import type { Project } from '@/lib/api/projects';
-import { FormActions, FormField, FormTextarea } from '@/components/ui/form';
+import { FormActions, FormError, FormField, FormSelect, FormTextarea } from '@/components/ui/form';
+import { friendlyApiError } from '@/lib/ui/errors';
 
 const DEFAULT_ERROR = 'Failed to create the issue. Please try again.';
 
-function friendlyApiError(error: unknown): string {
-  if (error instanceof ApiClientError) {
-    if (error.code === 'FORBIDDEN') {
-      return 'You can only create issues in projects you are a member of.';
-    }
-    if (error.code === 'NOT_FOUND') {
-      return 'This project does not exist.';
-    }
-    if (error.code === 'VALIDATION_ERROR') {
-      return 'Please check the form and try again.';
-    }
-    if (error.code === 'NETWORK_ERROR') {
-      return 'Unable to reach the server. Please try again.';
-    }
-  }
-  return DEFAULT_ERROR;
-}
-
-type FieldErrors = Partial<Record<'title' | 'description', string>>;
+type FieldErrors = Partial<Record<'projectId' | 'title' | 'description', string>>;
 
 export function CreateIssueForm({ initialProjectId }: { initialProjectId?: string }) {
   const router = useRouter();
@@ -70,15 +52,14 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
 
     setFormError(null);
 
+    const errors: FieldErrors = {};
     if (!projectId) {
-      setFormError('Please select a project.');
-      return;
+      errors.projectId = 'Please select a project.';
     }
 
     const parsed = createIssueFormSchema.safeParse({ title, description });
 
     if (!parsed.success) {
-      const errors: FieldErrors = {};
       for (const issue of parsed.error.issues) {
         const field = issue.path[0];
         if (field === 'title' || field === 'description') {
@@ -87,6 +68,9 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
           }
         }
       }
+    }
+
+    if (!parsed.success || Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
     }
@@ -101,14 +85,19 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
       });
       router.push(`/issues/${issue.id}?projectId=${issue.projectId}`);
     } catch (error) {
-      setFormError(friendlyApiError(error));
+      setFormError(
+        friendlyApiError(error, DEFAULT_ERROR, {
+          FORBIDDEN: 'You can only create issues in projects you are a member of.',
+          NOT_FOUND: 'This project does not exist.',
+        })
+      );
       setSubmitting(false);
     }
   }
 
   return (
     <div className="mx-auto max-w-xl">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-gray-900">New Issue</h1>
         <Link
           href={initialProjectId ? `/projects/${initialProjectId}/issues` : '/issues'}
@@ -131,33 +120,28 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
             </span>
           </p>
         ) : (
-          <div className="space-y-1" data-testid="form-field-projectId">
-            <label
-              htmlFor="projectId"
-              className="block text-sm font-medium text-gray-700"
-            >
-              Project
-            </label>
-            <select
-              id="projectId"
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              disabled={submitting}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option value="">Select a project…</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.key} — {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <FormSelect
+            id="projectId"
+            label="Project"
+            required
+            value={projectId}
+            onChange={(e) => setProjectId(e.target.value)}
+            disabled={submitting}
+            error={fieldErrors.projectId}
+          >
+            <option value="">Select a project…</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.key} — {p.name}
+              </option>
+            ))}
+          </FormSelect>
         )}
 
         <FormField
           id="title"
           label="Title"
+          required
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           disabled={submitting}
@@ -176,11 +160,7 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
           placeholder="Add more context (optional)"
         />
 
-        {formError && (
-          <p className="text-sm text-red-600" role="alert" data-testid="form-error">
-            {formError}
-          </p>
-        )}
+        <FormError error={formError} testId="form-error" />
 
         <FormActions>
           <button

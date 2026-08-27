@@ -3,19 +3,32 @@
 /**
  * Application shell for authenticated pages:
  * top header (brand + main nav + current user + sign out) and a content slot.
+ * The header wraps instead of overflowing on narrow viewports.
  */
 
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { MainNav } from './MainNav';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-gray-700 bg-gray-900 text-white">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-6 px-4">
+        <div className="mx-auto flex min-h-14 w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2">
           <span className="text-base font-semibold tracking-tight">Issue Tracker</span>
           <MainNav />
           <div className="ml-auto flex items-center gap-3" data-testid="current-user">
@@ -30,11 +43,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => {
-                void signOut();
+                void handleSignOut();
               }}
-              className="rounded-md border border-gray-600 px-3 py-1.5 text-sm font-medium text-gray-200 hover:bg-gray-700"
+              disabled={signingOut}
+              className="rounded-md border border-gray-600 px-3 py-1.5 text-sm font-medium text-gray-200 hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Sign out
+              {signingOut ? 'Signing out…' : 'Sign out'}
             </button>
           </div>
         </div>

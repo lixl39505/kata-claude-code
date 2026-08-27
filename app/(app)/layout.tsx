@@ -9,13 +9,16 @@ import type { ReactNode } from 'react';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import { AuthGate } from '@/components/auth/AuthGate';
 import { AppShell } from '@/components/layout/AppShell';
+import { FeedbackProvider } from '@/components/ui/feedback';
 
 export default function ProtectedLayout({ children }: { children: ReactNode }) {
   return (
-    <AuthProvider>
-      <AuthGate>
-        <AppShell>{children}</AppShell>
-      </AuthGate>
-    </AuthProvider>
+    <FeedbackProvider>
+      <AuthProvider>
+        <AuthGate>
+          <AppShell>{children}</AppShell>
+        </AuthGate>
+      </AuthProvider>
+    </FeedbackProvider>
   );
 }

@@ -6,14 +6,27 @@
  * Close always applies closeReason COMPLETED — the backend batch endpoint
  * does not accept a close reason. Assignee candidates are only offered when
  * every selected issue belongs to the same project (the backend requires the
- * assignee to be a member of all affected projects).
+ * assignee to be a member of all affected projects). Every action goes
+ * through the shared ConfirmDialog.
  */
 
 import { useState } from 'react';
 import { batchUpdateIssues } from '@/lib/api/issues';
 import type { IssueState } from '@/lib/api/issues';
 import type { ProjectMember } from '@/lib/api/projects';
-import { ApiClientError } from '@/lib/api/client';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useFeedback } from '@/components/ui/feedback';
+import { friendlyApiError } from '@/lib/ui/errors';
+
+const DEFAULT_ERROR = 'The batch update failed. Nothing was changed.';
+
+const FORBIDDEN_HINT =
+  'The batch update was rejected. Check that you can access every selected issue and that the assignee is a member of all affected projects.';
+
+type PendingAction =
+  | { kind: 'close' }
+  | { kind: 'reopen' }
+  | { kind: 'assign'; assigneeId: string; assigneeName: string };
 
 export function IssueBatchBar({
   selectedIds,
@@ -21,7 +34,6 @@ export function IssueBatchBar({
   singleProjectId,
   members,
   onDone,
-  onError,
 }: {
   selectedIds: string[];
   selectedCount: number;
@@ -30,35 +42,39 @@ export function IssueBatchBar({
   /** Member candidates of that project (empty when unknown yet) */
   members: ProjectMember[];
   onDone: () => Promise<void> | void;
-  onError: (message: string) => void;
 }) {
+  const { showToast } = useFeedback();
   const [assigneeId, setAssigneeId] = useState('');
   const [running, setRunning] = useState(false);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   if (selectedCount === 0) {
     return null;
   }
 
-  async function run(
-    update: { state: IssueState } | { assigneeId: string | null },
-    confirmMessage: string
-  ) {
+  async function runConfirmed(action: PendingAction) {
     if (running) return;
-    if (!window.confirm(confirmMessage)) return;
+
+    const update =
+      action.kind === 'close'
+        ? { state: 'CLOSED' as IssueState }
+        : action.kind === 'reopen'
+          ? { state: 'OPEN' as IssueState }
+          : { assigneeId: action.assigneeId };
 
     setRunning(true);
+    setActionError(null);
+
     try {
       await batchUpdateIssues({ issueIds: selectedIds, ...update });
       setAssigneeId('');
+      setPending(null);
+      showToast(`Updated ${selectedCount} issue(s).`);
       await onDone();
     } catch (error) {
-      if (error instanceof ApiClientError && error.code === 'FORBIDDEN') {
-        onError(
-          'The batch update was rejected. Check that you can access every selected issue and that the assignee is a member of all affected projects.'
-        );
-      } else {
-        onError('The batch update failed. Nothing was changed.');
-      }
+      // Keep the dialog open with the failure — never imply success.
+      setActionError(friendlyApiError(error, DEFAULT_ERROR, { FORBIDDEN: FORBIDDEN_HINT }));
     } finally {
       setRunning(false);
     }
@@ -77,31 +93,30 @@ export function IssueBatchBar({
         type="button"
         disabled={running}
         onClick={() => {
-          void run(
-            { state: 'CLOSED' },
-            `Close ${selectedCount} issue(s) as completed?`
-          );
+          setActionError(null);
+          setPending({ kind: 'close' });
         }}
         className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"
         data-testid="batch-close"
       >
-        Close (as completed)
+        {running && pending?.kind === 'close' ? 'Closing…' : 'Close (as completed)'}
       </button>
 
       <button
         type="button"
         disabled={running}
         onClick={() => {
-          void run({ state: 'OPEN' }, `Reopen ${selectedCount} issue(s)?`);
+          setActionError(null);
+          setPending({ kind: 'reopen' });
         }}
         className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"
         data-testid="batch-reopen"
       >
-        Reopen
+        {running && pending?.kind === 'reopen' ? 'Reopening…' : 'Reopen'}
       </button>
 
       {singleProjectId ? (
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           <select
             value={assigneeId}
             onChange={(e) => setAssigneeId(e.target.value)}
@@ -121,17 +136,18 @@ export function IssueBatchBar({
             type="button"
             disabled={running || !assigneeId}
             onClick={() => {
-              void run(
-                { assigneeId },
-                `Assign ${selectedCount} issue(s) to ${
-                  members.find((m) => m.userId === assigneeId)?.displayName ?? assigneeId
-                }?`
-              );
+              setActionError(null);
+              setPending({
+                kind: 'assign',
+                assigneeId,
+                assigneeName:
+                  members.find((m) => m.userId === assigneeId)?.displayName ?? assigneeId,
+              });
             }}
             className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="batch-assign-apply"
           >
-            Assign
+            {running && pending?.kind === 'assign' ? 'Assigning…' : 'Assign'}
           </button>
         </span>
       ) : (
@@ -139,6 +155,64 @@ export function IssueBatchBar({
           Assignee changes require a single project
         </span>
       )}
+
+      <ConfirmDialog
+        open={pending !== null}
+        title={dialogTitle(pending, selectedCount)}
+        description={dialogDescription(pending)}
+        confirmLabel={dialogConfirmLabel(pending)}
+        danger={pending?.kind === 'close'}
+        busy={running}
+        error={actionError}
+        onCancel={() => {
+          if (running) return;
+          setPending(null);
+          setActionError(null);
+        }}
+        onConfirm={() => {
+          if (!pending) return;
+          void runConfirmed(pending);
+        }}
+      />
     </div>
   );
+}
+
+function dialogTitle(action: PendingAction | null, selectedCount: number): string {
+  switch (action?.kind) {
+    case 'close':
+      return `Close ${selectedCount} issue(s) as completed?`;
+    case 'reopen':
+      return `Reopen ${selectedCount} issue(s)?`;
+    case 'assign':
+      return `Assign ${selectedCount} issue(s) to ${action.assigneeName}?`;
+    default:
+      return '';
+  }
+}
+
+function dialogDescription(action: PendingAction | null): string {
+  switch (action?.kind) {
+    case 'close':
+      return 'Batch closing always uses the reason "completed".';
+    case 'reopen':
+      return 'These issues will go back to the open state.';
+    case 'assign':
+      return 'The assignee must be a member of every affected project.';
+    default:
+      return '';
+  }
+}
+
+function dialogConfirmLabel(action: PendingAction | null): string {
+  switch (action?.kind) {
+    case 'close':
+      return 'Close';
+    case 'reopen':
+      return 'Reopen';
+    case 'assign':
+      return 'Assign';
+    default:
+      return 'Confirm';
+  }
 }

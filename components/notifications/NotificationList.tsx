@@ -20,7 +20,12 @@ import {
 } from '@/lib/api/notifications';
 import type { NotificationItem, NotificationListResult } from '@/lib/api/notifications';
 import { formatTime } from '@/lib/ui/format';
+import { friendlyApiError } from '@/lib/ui/errors';
+import { FormError } from '@/components/ui/form';
+import { useFeedback } from '@/components/ui/feedback';
 import { notifyUnreadChanged } from './unread-sync';
+
+const MARK_ERROR = 'Failed to mark as read. Please try again.';
 
 const PAGE_SIZE = 20;
 
@@ -44,6 +49,7 @@ function excerpt(text: string | undefined, max = 120): string | null {
 
 export function NotificationList() {
   const router = useRouter();
+  const { showToast } = useFeedback();
   const [result, setResult] = useState<NotificationListResult | null>(null);
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [offset, setOffset] = useState(0);
@@ -97,29 +103,25 @@ export function NotificationList() {
 
   async function markOneRead(notification: NotificationItem): Promise<void> {
     if (notification.isRead) return;
-
-    try {
-      await markNotificationRead(notification.id);
-      setResult((prev) =>
-        prev
-          ? {
-              ...prev,
-              items: prev.items.map((n) =>
-                n.id === notification.id ? { ...n, isRead: true } : n
-              ),
-            }
-          : prev
-      );
-      setSelected((prev) => {
-        const next = new Set(prev);
-        next.delete(notification.id);
-        return next;
-      });
-      notifyUnreadChanged();
-    } catch {
-      // Caller decides whether to surface or ignore (jump flow ignores).
-      throw new Error('mark-read-failed');
-    }
+    // Errors propagate to the caller, which decides whether to surface them
+    // (the jump flow ignores them).
+    await markNotificationRead(notification.id);
+    setResult((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((n) =>
+              n.id === notification.id ? { ...n, isRead: true } : n
+            ),
+          }
+        : prev
+    );
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.delete(notification.id);
+      return next;
+    });
+    notifyUnreadChanged();
   }
 
   async function handleMarkRead(notification: NotificationItem) {
@@ -128,8 +130,8 @@ export function NotificationList() {
     setMarking(true);
     try {
       await markOneRead(notification);
-    } catch {
-      setActionError('Failed to mark the notification as read. Please try again.');
+    } catch (error) {
+      setActionError(friendlyApiError(error, MARK_ERROR));
     } finally {
       setMarking(false);
     }
@@ -142,9 +144,10 @@ export function NotificationList() {
     try {
       await markNotificationsRead(Array.from(selected));
       notifyUnreadChanged();
+      showToast(`Marked ${selected.size} notification(s) as read.`);
       reload();
-    } catch {
-      setActionError('Failed to mark the notifications as read. Please try again.');
+    } catch (error) {
+      setActionError(friendlyApiError(error, MARK_ERROR));
     } finally {
       setMarking(false);
     }
@@ -157,9 +160,10 @@ export function NotificationList() {
     try {
       await markNotificationsRead();
       notifyUnreadChanged();
+      showToast('All notifications marked as read.');
       reload();
-    } catch {
-      setActionError('Failed to mark all notifications as read. Please try again.');
+    } catch (error) {
+      setActionError(friendlyApiError(error, MARK_ERROR));
     } finally {
       setMarking(false);
     }
@@ -185,7 +189,7 @@ export function NotificationList() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-gray-900">Notifications</h1>
         {unreadCountOnPage > 0 && (
           <button
@@ -203,9 +207,9 @@ export function NotificationList() {
       </div>
 
       {actionError && (
-        <p className="mb-4 text-sm text-red-600" role="alert" data-testid="notification-error">
-          {actionError}
-        </p>
+        <div className="mb-4">
+          <FormError error={actionError} testId="notification-error" />
+        </div>
       )}
 
       {status === 'loading' && <LoadingState label="Loading notifications…" />}
@@ -228,7 +232,7 @@ export function NotificationList() {
       {status === 'ready' && result && result.items.length > 0 && (
         <>
           {selected.size > 0 && (
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm text-gray-500" data-testid="selected-count">
                 {selected.size} selected
               </span>
@@ -313,7 +317,7 @@ export function NotificationList() {
           </ul>
 
           {result.total > PAGE_SIZE && (
-            <div className="mt-4 flex items-center justify-between text-sm text-gray-600">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
               <span data-testid="notification-range">
                 {rangeStart}–{rangeEnd} of {result.total}
               </span>

@@ -170,6 +170,24 @@ describe('AuthProvider', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/auth/logout', expect.anything());
   });
 
+  it('flips to unauthenticated when the session expires mid-session', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(fakeCurrentUser));
+
+    renderWithProvider();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated');
+    });
+
+    // apiFetch dispatches this window event on a 401 from any non-auth endpoint
+    window.dispatchEvent(new CustomEvent('auth:session-expired'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('unauthenticated');
+    });
+    expect(screen.getByTestId('user-name').textContent).toBe('none');
+  });
+
   it('still ends up unauthenticated when the logout API fails', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(fakeCurrentUser));
     fetchMock.mockResolvedValueOnce(

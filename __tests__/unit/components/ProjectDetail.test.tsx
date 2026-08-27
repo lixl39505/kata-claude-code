@@ -6,6 +6,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { AuthProvider } from '@/components/auth/AuthProvider';
+import { FeedbackProvider } from '@/components/ui/feedback';
 import { ProjectDetail } from '@/components/projects/ProjectDetail';
 import {
   installFetchMock,
@@ -104,7 +105,9 @@ function mockApi(responses: {
 function renderDetail() {
   return render(
     <AuthProvider>
-      <ProjectDetail projectId="project-1" />
+      <FeedbackProvider>
+        <ProjectDetail projectId="project-1" />
+      </FeedbackProvider>
     </AuthProvider>
   );
 }
@@ -114,7 +117,6 @@ describe('ProjectDetail', () => {
 
   beforeEach(() => {
     fetchMock = installFetchMock();
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -151,7 +153,7 @@ describe('ProjectDetail', () => {
     expect(issuesLink).toHaveAttribute('href', '/projects/project-1/issues');
   });
 
-  it('lets the owner archive the project and reflects the new state', async () => {
+  it('lets the owner archive the project after confirming, with a success toast', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(mockApi({}));
 
@@ -160,10 +162,15 @@ describe('ProjectDetail', () => {
     const archiveButton = await screen.findByTestId('archive-project-button');
     await user.click(archiveButton);
 
+    // Confirmation dialog first
+    const dialog = await screen.findByTestId('confirm-dialog');
+    expect(dialog).toHaveTextContent('Archive this project?');
+    await user.click(screen.getByTestId('confirm-dialog-confirm'));
+
     await waitFor(() => {
       expect(screen.getByTestId('archived-badge')).toHaveTextContent('Archived');
     });
-    expect(window.confirm).toHaveBeenCalled();
+    expect(await screen.findByTestId('toast')).toHaveTextContent('Project archived.');
 
     const archiveCall = fetchMock.mock.calls.find(
       ([path, init]) => path === '/api/projects/project-1/archive' && init?.method === 'PATCH'
@@ -174,7 +181,6 @@ describe('ProjectDetail', () => {
 
   it('does not run the archive request when the user cancels the confirmation', async () => {
     const user = userEvent.setup();
-    jest.spyOn(window, 'confirm').mockReturnValue(false);
     fetchMock.mockImplementation(mockApi({}));
 
     renderDetail();
@@ -182,10 +188,14 @@ describe('ProjectDetail', () => {
     const archiveButton = await screen.findByTestId('archive-project-button');
     await user.click(archiveButton);
 
+    await screen.findByTestId('confirm-dialog');
+    await user.click(screen.getByTestId('confirm-dialog-cancel'));
+
     const archiveCall = fetchMock.mock.calls.find(
       ([path, init]) => path === '/api/projects/project-1/archive' && init?.method === 'PATCH'
     );
     expect(archiveCall).toBeUndefined();
+    expect(screen.queryByTestId('archived-badge')).toBeNull();
   });
 
   it('hides the archive action for non-owner members', async () => {
@@ -241,7 +251,7 @@ describe('ProjectDetail', () => {
     expect(await screen.findByTestId('error-state')).toHaveTextContent('Failed to load project');
   });
 
-  it('shows an inline error when archiving fails, without crashing', async () => {
+  it('keeps the dialog open with an error when archiving fails, without crashing', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(
       mockApi({
@@ -254,11 +264,15 @@ describe('ProjectDetail', () => {
 
     const archiveButton = await screen.findByTestId('archive-project-button');
     await user.click(archiveButton);
+    await user.click(await screen.findByTestId('confirm-dialog-confirm'));
 
-    expect(await screen.findByTestId('archive-error')).toHaveTextContent(
-      'Failed to archive the project. Please try again.'
+    // Failure surfaces inside the dialog — no fake success state
+    expect(await screen.findByTestId('confirm-dialog-error')).toHaveTextContent(
+      'Something went wrong. Please try again.'
     );
+    expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument();
     expect(screen.queryByTestId('archived-badge')).toBeNull();
+    expect(screen.queryByTestId('toast')).toBeNull();
   });
 
   it('marks already archived projects with a badge and no archive action', async () => {

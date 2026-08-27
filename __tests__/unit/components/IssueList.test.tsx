@@ -7,6 +7,7 @@ import { render, screen, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { AuthProvider } from '@/components/auth/AuthProvider';
+import { FeedbackProvider } from '@/components/ui/feedback';
 import { IssueList } from '@/components/issues/IssueList';
 import {
   installFetchMock,
@@ -193,7 +194,9 @@ function mockApi(o: ApiOverrides = {}) {
 function renderList(props: { fixedProjectId?: string } = {}) {
   return render(
     <AuthProvider>
-      <IssueList fixedProjectId={props.fixedProjectId} />
+      <FeedbackProvider>
+        <IssueList fixedProjectId={props.fixedProjectId} />
+      </FeedbackProvider>
     </AuthProvider>
   );
 }
@@ -202,7 +205,9 @@ async function rerenderList(rerender: (ui: ReactNode) => void) {
   await act(async () => {
     rerender(
       <AuthProvider>
-        <IssueList />
+        <FeedbackProvider>
+          <IssueList />
+        </FeedbackProvider>
       </AuthProvider>
     );
   });
@@ -215,7 +220,6 @@ describe('IssueList', () => {
     fetchMock = installFetchMock();
     currentQuery = '';
     replaceMock.mockClear();
-    jest.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -446,6 +450,12 @@ describe('IssueList', () => {
     await user.click(screen.getByTestId('select-all-issues'));
     await user.click(screen.getByTestId('batch-close'));
 
+    // Confirmation dialog names the operation before the request goes out
+    expect(await screen.findByTestId('confirm-dialog')).toHaveTextContent(
+      'Close 2 issue(s) as completed?'
+    );
+    await user.click(screen.getByTestId('confirm-dialog-confirm'));
+
     const batchCall = fetchMock.mock.calls.find(
       ([path, init]) => path === '/api/issues' && init?.method === 'PATCH'
     ) as [string, RequestInit];
@@ -453,7 +463,7 @@ describe('IssueList', () => {
       issueIds: ['issue-1', 'issue-2'],
       state: 'CLOSED',
     });
-    expect(window.confirm).toHaveBeenCalledWith('Close 2 issue(s) as completed?');
+    expect(await screen.findByTestId('toast')).toHaveTextContent('Updated 2 issue(s).');
 
     // list reloaded, selection cleared
     await waitFor(() => {
@@ -462,6 +472,64 @@ describe('IssueList', () => {
     });
     await waitFor(() => {
       expect(screen.queryByTestId('issue-batch-bar')).toBeNull();
+    });
+  });
+
+  it('does not send a batch request when the confirmation is cancelled', async () => {
+    fetchMock.mockImplementation(
+      mockApi({
+        issues: listResult([makeIssue(), makeIssue({ id: 'issue-2', title: 'Second' })]),
+      })
+    );
+    const user = userEvent.setup();
+
+    renderList();
+    await screen.findByTestId('select-all-issues');
+
+    await user.click(screen.getByTestId('select-all-issues'));
+    await user.click(screen.getByTestId('batch-close'));
+    await screen.findByTestId('confirm-dialog');
+    await user.click(screen.getByTestId('confirm-dialog-cancel'));
+
+    expect(
+      fetchMock.mock.calls.filter(([path, init]) => path === '/api/issues' && init?.method === 'PATCH')
+    ).toHaveLength(0);
+    expect(screen.queryByTestId('confirm-dialog')).toBeNull();
+    // Selection preserved — the user only cancelled the dialog
+    expect(screen.getByTestId('batch-selected-count')).toHaveTextContent('2 selected');
+  });
+
+  it('does not re-confirm while a batch request is in flight (no duplicate submit)', async () => {
+    let releaseBatch: (value: Response) => void = () => {};
+    fetchMock.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/api/issues' && init?.method === 'PATCH') {
+        return new Promise<Response>((resolve) => {
+          releaseBatch = resolve;
+        });
+      }
+      return mockApi({
+        issues: listResult([makeIssue(), makeIssue({ id: 'issue-2', title: 'Second' })]),
+      })(path, init);
+    });
+    const user = userEvent.setup();
+
+    renderList();
+    await screen.findByTestId('select-all-issues');
+
+    await user.click(screen.getByTestId('select-all-issues'));
+    await user.click(screen.getByTestId('batch-close'));
+    await user.click(await screen.findByTestId('confirm-dialog-confirm'));
+
+    // Buttons disabled while running; extra clicks send nothing
+    await waitFor(() => {
+      expect(screen.getByTestId('confirm-dialog-confirm')).toBeDisabled();
+    });
+
+    releaseBatch(jsonResponse({ success: true, updatedCount: 2 }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(([path, init]) => path === '/api/issues' && init?.method === 'PATCH')
+      ).toHaveLength(1);
     });
   });
 
@@ -478,6 +546,9 @@ describe('IssueList', () => {
 
     await user.click(screen.getByTestId('select-issue-issue-1'));
     await user.click(screen.getByTestId('batch-reopen'));
+
+    expect(await screen.findByTestId('confirm-dialog')).toHaveTextContent('Reopen 1 issue(s)?');
+    await user.click(screen.getByTestId('confirm-dialog-confirm'));
 
     const batchCall = fetchMock.mock.calls.find(
       ([path, init]) => path === '/api/issues' && init?.method === 'PATCH'
@@ -507,6 +578,11 @@ describe('IssueList', () => {
 
     await user.selectOptions(select, 'user-2');
     await user.click(screen.getByTestId('batch-assign-apply'));
+
+    expect(await screen.findByTestId('confirm-dialog')).toHaveTextContent(
+      'Assign 2 issue(s) to Bob?'
+    );
+    await user.click(screen.getByTestId('confirm-dialog-confirm'));
 
     const batchCall = fetchMock.mock.calls.find(
       ([path, init]) => path === '/api/issues' && init?.method === 'PATCH'
@@ -543,7 +619,7 @@ describe('IssueList', () => {
     expect(screen.getByTestId('batch-assignee-select')).toBeInTheDocument();
   });
 
-  it('keeps the list and selection unchanged when the batch update fails', async () => {
+  it('keeps the dialog open with an error when the batch update fails', async () => {
     fetchMock.mockImplementation(
       mockApi({
         issues: listResult([makeIssue()]),
@@ -558,8 +634,14 @@ describe('IssueList', () => {
 
     await user.click(screen.getByTestId('select-issue-issue-1'));
     await user.click(screen.getByTestId('batch-close'));
+    await user.click(await screen.findByTestId('confirm-dialog-confirm'));
 
-    expect(await screen.findByTestId('batch-error')).toBeInTheDocument();
+    // Failure surfaces inside the dialog — no fake success state
+    expect(await screen.findByTestId('confirm-dialog-error')).toHaveTextContent(
+      'The batch update was rejected.'
+    );
+    expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument();
+    expect(screen.queryByTestId('toast')).toBeNull();
     // Selection kept, list call not repeated
     expect(screen.getByTestId('issue-batch-bar')).toBeInTheDocument();
     expect(screen.getByTestId('batch-selected-count')).toHaveTextContent('1 selected');
@@ -652,9 +734,11 @@ describe('IssueList', () => {
       ).toBe(true);
     });
 
-    // Delete it (confirmed)
+    // Delete it (confirmed through the dialog)
     savedViewsList = [];
     await user.click(screen.getByTestId('delete-saved-view-sv-1'));
+    expect(await screen.findByTestId('confirm-dialog')).toHaveTextContent('My open work');
+    await user.click(screen.getByTestId('confirm-dialog-confirm'));
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(

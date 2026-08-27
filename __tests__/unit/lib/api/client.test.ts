@@ -125,5 +125,45 @@ describe('apiFetch', () => {
       expect(error.code).toBe('FORBIDDEN');
       expect(error.status).toBe(403);
     });
+
+    it('dispatches the session-expired event on a non-auth 401 UNAUTHENTICATED', async () => {
+      const listener = jest.fn();
+      window.addEventListener('auth:session-expired', listener);
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'UNAUTHENTICATED', message: 'Authentication required' }, 401)
+      );
+
+      await apiFetch<never>('/api/projects').catch(() => undefined);
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      window.removeEventListener('auth:session-expired', listener);
+    });
+
+    it('does not dispatch the session-expired event for auth endpoints', async () => {
+      const listener = jest.fn();
+      window.addEventListener('auth:session-expired', listener);
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'UNAUTHENTICATED', message: 'Authentication required' }, 401)
+      );
+
+      // A failed login is a wrong-credentials 401, not session expiry
+      await apiFetch<never>('/api/auth/login', { method: 'POST', body: {} }).catch(
+        () => undefined
+      );
+
+      expect(listener).not.toHaveBeenCalled();
+      window.removeEventListener('auth:session-expired', listener);
+    });
+
+    it('does not dispatch the session-expired event on other error codes', async () => {
+      const listener = jest.fn();
+      window.addEventListener('auth:session-expired', listener);
+      fetchMock.mockResolvedValue(jsonResponse({ code: 'FORBIDDEN' }, 403));
+
+      await apiFetch<never>('/api/projects').catch(() => undefined);
+
+      expect(listener).not.toHaveBeenCalled();
+      window.removeEventListener('auth:session-expired', listener);
+    });
   });
 });

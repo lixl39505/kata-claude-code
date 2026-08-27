@@ -4,6 +4,11 @@
  * All UI code must access backend APIs through this module.
  * Consumes the unified error structure { code, message, details?, requestId? }
  * and converts non-2xx responses into a predictable ApiClientError.
+ *
+ * A 401 UNAUTHENTICATED on a non-auth endpoint additionally dispatches the
+ * 'auth:session-expired' window event so AuthProvider can move the whole app
+ * to the signed-out state (unified login handling; login-endpoint failures
+ * are wrong credentials, not expiry, and are excluded).
  */
 
 export type ApiErrorCode =
@@ -76,7 +81,11 @@ export async function apiFetch<T>(path: string, init?: ApiRequestInit): Promise<
   }
 
   if (!response.ok) {
-    throw await toApiClientError(response);
+    const error = await toApiClientError(response);
+    if (error.code === 'UNAUTHENTICATED' && !path.startsWith('/api/auth/')) {
+      window.dispatchEvent(new CustomEvent('auth:session-expired'));
+    }
+    throw error;
   }
 
   return (await response.json()) as T;

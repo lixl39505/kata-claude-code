@@ -28,6 +28,8 @@ import { fetchProject, fetchProjectMembers } from '@/lib/api/projects';
 import type { Project, ProjectMember } from '@/lib/api/projects';
 import { ApiClientError } from '@/lib/api/client';
 import { formatTime } from '@/lib/ui/format';
+import { friendlyApiError } from '@/lib/ui/errors';
+import { FormError, FormTextarea } from '@/components/ui/form';
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
 
@@ -64,6 +66,7 @@ export function IssueDetail({
   const [showCloseReason, setShowCloseReason] = useState(false);
   const [closeReason, setCloseReason] = useState<CloseReason>('COMPLETED');
   const [savingAssignee, setSavingAssignee] = useState(false);
+  const [assigneeError, setAssigneeError] = useState<string | null>(null);
 
   const [commentText, setCommentText] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
@@ -167,6 +170,7 @@ export function IssueDetail({
     setData((prev) => (prev ? { ...prev, issue: updated } : prev));
     setConflict(false);
     setActionError(null);
+    setAssigneeError(null);
     setShowCloseReason(false);
   }
 
@@ -174,7 +178,7 @@ export function IssueDetail({
     if (error instanceof ApiClientError && error.code === 'CONFLICT') {
       setConflict(true);
     } else {
-      setActionError(ACTION_ERROR);
+      setActionError(friendlyApiError(error, ACTION_ERROR));
     }
   }
 
@@ -217,6 +221,7 @@ export function IssueDetail({
     if (!data || savingAssignee) return;
 
     setSavingAssignee(true);
+    setAssigneeError(null);
     try {
       const updated = await updateIssueAssignee(projectId!, issueId, {
         assigneeId: nextAssigneeId,
@@ -224,7 +229,12 @@ export function IssueDetail({
       });
       applyUpdatedIssue(updated);
     } catch (error) {
-      handleActionError(error);
+      // Shown next to the select, not at the page top (near the trigger).
+      if (error instanceof ApiClientError && error.code === 'CONFLICT') {
+        setConflict(true);
+      } else {
+        setAssigneeError(friendlyApiError(error, ACTION_ERROR));
+      }
     } finally {
       setSavingAssignee(false);
     }
@@ -252,11 +262,11 @@ export function IssueDetail({
       );
       setCommentText('');
     } catch (error) {
-      if (error instanceof ApiClientError && error.code === 'VALIDATION_ERROR') {
-        setCommentError('Please check the comment and try again.');
-      } else {
-        setCommentError('Failed to post the comment. Please try again.');
-      }
+      setCommentError(
+        friendlyApiError(error, 'Failed to post the comment. Please try again.', {
+          VALIDATION_ERROR: 'Please check the comment and try again.',
+        })
+      );
     } finally {
       setSubmittingComment(false);
     }
@@ -324,9 +334,9 @@ export function IssueDetail({
       )}
 
       {actionError && (
-        <p className="mb-4 text-sm text-red-600" role="alert" data-testid="action-error">
-          {actionError}
-        </p>
+        <div className="mb-4">
+          <FormError error={actionError} testId="action-error" />
+        </div>
       )}
 
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
@@ -419,7 +429,7 @@ export function IssueDetail({
               className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
               data-testid="confirm-close-issue"
             >
-              {savingState ? 'Closing…' : 'Close as'} {closeReason.toLowerCase()}
+              {savingState ? 'Closing…' : `Close as ${closeReason.toLowerCase()}`}
             </button>
             <button
               type="button"
@@ -439,7 +449,7 @@ export function IssueDetail({
         >
           <h2 className="mb-3 text-base font-semibold text-gray-900">Description</h2>
           {issue.description ? (
-            <p className="whitespace-pre-wrap text-sm text-gray-700">
+            <p className="whitespace-pre-wrap break-words text-sm text-gray-700">
               {issue.description}
             </p>
           ) : (
@@ -456,22 +466,25 @@ export function IssueDetail({
               </dt>
               <dd className="mt-0.5">
                 {isMember ? (
-                  <select
-                    value={issue.assigneeId ?? ''}
-                    onChange={(e) => {
-                      void changeAssignee(e.target.value || null);
-                    }}
-                    disabled={savingAssignee}
-                    className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-                    data-testid="assignee-select"
-                  >
-                    <option value="">Unassigned</option>
-                    {members.map((m) => (
-                      <option key={m.userId} value={m.userId}>
-                        {m.displayName}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="space-y-1">
+                    <select
+                      value={issue.assigneeId ?? ''}
+                      onChange={(e) => {
+                        void changeAssignee(e.target.value || null);
+                      }}
+                      disabled={savingAssignee}
+                      className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                      data-testid="assignee-select"
+                    >
+                      <option value="">Unassigned</option>
+                      {members.map((m) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.displayName}
+                        </option>
+                      ))}
+                    </select>
+                    <FormError error={assigneeError} testId="assignee-error" />
+                  </div>
                 ) : issue.assigneeId ? (
                   displayName(issue.assigneeId)
                 ) : (
@@ -508,7 +521,11 @@ export function IssueDetail({
         </h2>
 
         {comments.length === 0 ? (
-          <EmptyState title="No comments yet" description="Be the first to comment." />
+          <EmptyState
+            title="No comments yet"
+            description="Be the first to comment."
+            variant="inline"
+          />
         ) : (
           <ul className="space-y-3">
             {comments.map((comment) => (
@@ -541,7 +558,7 @@ export function IssueDetail({
                     </span>
                   )}
                 </div>
-                <p className="whitespace-pre-wrap text-sm text-gray-700">
+                <p className="whitespace-pre-wrap break-words text-sm text-gray-700">
                   {comment.content}
                 </p>
               </li>
@@ -556,20 +573,18 @@ export function IssueDetail({
             noValidate
             data-testid="comment-form"
           >
-            <textarea
+            <FormTextarea
+              id="new-comment"
+              label="New comment"
+              hideLabel
               rows={3}
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               disabled={submittingComment}
               placeholder="Write a comment… (@mention project members)"
               aria-label="New comment"
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-gray-500 focus:outline-none"
             />
-            {commentError && (
-              <p className="text-sm text-red-600" role="alert" data-testid="comment-error">
-                {commentError}
-              </p>
-            )}
+            <FormError error={commentError} testId="comment-error" />
             <button
               type="submit"
               disabled={submittingComment}

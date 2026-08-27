@@ -44,10 +44,11 @@
 - Issue 效率型前端界面（高级筛选与排序 / URL query 状态恢复 / 批量选择・关闭・重开・指派 / 预设视图 / Saved View 创建・使用・删除）
 - Issue Dashboard 前端界面（Total / Open / Closed 统计卡片 / closeReason 分布 / Project 范围切换 / 统计到 Issue 列表跳转 / loading・empty・error 状态）
 - Issue 活动记录前端界面（详情页只读 Activity 区块 / 真实 action 枚举文案映射 / 操作人名称解析与 actorId 退化 / 加载更多 / 共享 formatTime）
+- 前端 UI 一致性与交互反馈收敛（共享错误映射 friendlyApiError / Toast 反馈机制 / ConfirmDialog 替代 window.confirm / 表单 required・字段错误・FormSelect・FormError 统一 / 401 会话过期统一登录处理 / 状态组件 page・inline 变体 / 响应式修复 / 重复提交保护）
 
 ## 当前任务
 
-- Issue 活动记录前端界面（task-037-issue-activity-ui）- 已完成
+- 前端 UI 一致性与交互反馈收敛（task-038-ui-consistency-and-feedback）- 已完成
 
 ## 近期待办候选
 

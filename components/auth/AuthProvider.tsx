@@ -67,6 +67,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
   }, [attempt]);
 
+  // Session expiry mid-session: apiFetch dispatches this event on a 401 from
+  // any non-auth endpoint; flip the whole app to the signed-out state so
+  // AuthGate redirects to /login (unified UNAUTHENTICATED handling).
+  useEffect(() => {
+    function handleSessionExpired() {
+      if (!mounted.current) return;
+      setUser(null);
+      setStatus((prev) => (prev === 'authenticated' ? 'unauthenticated' : prev));
+    }
+    window.addEventListener('auth:session-expired', handleSessionExpired);
+    return () => {
+      window.removeEventListener('auth:session-expired', handleSessionExpired);
+    };
+  }, []);
+
   const refresh = useCallback(() => {
     setAttempt((n) => n + 1);
   }, []);

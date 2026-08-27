@@ -46,7 +46,7 @@ export function ProjectList() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-gray-900">Projects</h1>
         <Link
           href="/projects/new"
@@ -71,6 +71,15 @@ export function ProjectList() {
         <EmptyState
           title="No projects yet"
           description="Create your first project to start tracking issues."
+          action={
+            <Link
+              href="/projects/new"
+              className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700"
+              data-testid="empty-create-project-link"
+            >
+              New Project
+            </Link>
+          }
         />
       )}
 

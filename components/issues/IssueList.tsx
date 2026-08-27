@@ -92,13 +92,13 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [savedViews, setSavedViews] = useState<SavedViewWithFilters[]>([]);
+  const [savedViewsLoaded, setSavedViewsLoaded] = useState(false);
   const [membersByProject, setMembersByProject] = useState<
     Record<string, ProjectMember[]>
   >({});
 
   // ----- selection -----
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [batchError, setBatchError] = useState<string | null>(null);
 
   const updateQuery = useCallback(
     (patch: { state?: string; assigneeId?: string; order?: string; offset?: number }) => {
@@ -149,6 +149,8 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
       setSavedViews(Array.isArray(result?.items) ? result.items : []);
     } catch {
       // Chips stay as-is; nothing destructive.
+    } finally {
+      setSavedViewsLoaded(true);
     }
   }, []);
 
@@ -187,7 +189,6 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
         setViewName(data.name ?? null);
         setStatus('ready');
         setSelected(new Set()); // page changed — stale selections are dangerous
-        setBatchError(null);
       })
       .catch(() => {
         if (cancelled) return;
@@ -323,7 +324,7 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-gray-900">
           {fixedProjectId
             ? 'Project Issues'
@@ -349,6 +350,7 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
           presetKey={presetKey}
           savedViewId={savedViewId}
           savedViews={savedViews}
+          savedViewsLoaded={savedViewsLoaded}
           canSave={mode === 'filters' && hasActiveFilters}
           currentFilters={currentFilters}
           onReloadSavedViews={reloadSavedViews}
@@ -452,12 +454,6 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
         </div>
       )}
 
-      {batchError && (
-        <p className="mb-4 text-sm text-red-600" role="alert" data-testid="batch-error">
-          {batchError}
-        </p>
-      )}
-
       {mode === 'filters' && status === 'ready' && (
         <IssueBatchBar
           selectedIds={Array.from(selected)}
@@ -465,7 +461,6 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
           singleProjectId={singleProjectId}
           members={batchMembers}
           onDone={reload}
-          onError={setBatchError}
         />
       )}
 
@@ -483,6 +478,17 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
         <EmptyState
           title="No issues found"
           description="Adjust the filters, or create the first issue."
+          action={
+            showCreateEntry ? (
+              <Link
+                href={projectId ? `/issues/new?projectId=${projectId}` : '/issues/new'}
+                className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700"
+                data-testid="empty-create-issue-link"
+              >
+                New Issue
+              </Link>
+            ) : undefined
+          }
         />
       )}
 
@@ -552,7 +558,7 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
                         {projectKey(issue.projectId)}
                       </span>
                     </span>
-                    <span className="shrink-0 text-xs text-gray-500">
+                    <span className="max-w-32 shrink-0 truncate text-xs text-gray-500">
                       {issue.assigneeId
                         ? memberName(issue.projectId, issue.assigneeId)
                         : 'Unassigned'}
@@ -566,7 +572,7 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
       )}
 
       {status === 'ready' && total > PAGE_SIZE && (
-        <div className="mt-4 flex items-center justify-between text-sm text-gray-600">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
           <span data-testid="issue-range">
             {rangeStart}–{rangeEnd} of {total}
           </span>

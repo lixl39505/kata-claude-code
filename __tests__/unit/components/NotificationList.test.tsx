@@ -6,6 +6,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NotificationList } from '@/components/notifications/NotificationList';
+import { FeedbackProvider } from '@/components/ui/feedback';
 import { UNREAD_SYNC_EVENT } from '@/components/notifications/unread-sync';
 import { installFetchMock, jsonResponse } from '@/__tests__/unit/helpers/fetch-mocks';
 
@@ -64,6 +65,14 @@ function withIds() {
   ]);
 }
 
+function renderList() {
+  return render(
+    <FeedbackProvider>
+      <NotificationList />
+    </FeedbackProvider>
+  );
+}
+
 describe('NotificationList', () => {
   let fetchMock: ReturnType<typeof installFetchMock>;
 
@@ -79,7 +88,7 @@ describe('NotificationList', () => {
   it('renders notifications with type text and unread/read visual states', async () => {
     fetchMock.mockImplementation(mockList(withIds()));
 
-    render(<NotificationList />);
+    renderList();
 
     expect(await screen.findByTestId('notification-notif-1')).toHaveAttribute(
       'data-unread',
@@ -101,7 +110,7 @@ describe('NotificationList', () => {
   it('shows an empty state when there are no notifications', async () => {
     fetchMock.mockImplementation(mockList(listResult([])));
 
-    render(<NotificationList />);
+    renderList();
 
     expect(await screen.findByTestId('empty-state')).toHaveTextContent('No notifications');
   });
@@ -112,7 +121,7 @@ describe('NotificationList', () => {
     );
     const user = userEvent.setup();
 
-    render(<NotificationList />);
+    renderList();
 
     expect(await screen.findByTestId('error-state')).toHaveTextContent('Failed to load');
 
@@ -128,7 +137,7 @@ describe('NotificationList', () => {
     window.addEventListener(UNREAD_SYNC_EVENT, syncListener);
     fetchMock.mockImplementation(mockList(withIds()));
 
-    render(<NotificationList />);
+    renderList();
     await screen.findByTestId('notification-notif-1');
 
     await user.click(screen.getByTestId('mark-read-notif-1'));
@@ -161,7 +170,7 @@ describe('NotificationList', () => {
       return Promise.resolve(jsonResponse({}));
     });
 
-    render(<NotificationList />);
+    renderList();
     await screen.findByTestId('notification-notif-1');
 
     await user.click(screen.getByTestId('mark-read-notif-1'));
@@ -193,7 +202,7 @@ describe('NotificationList', () => {
       return Promise.resolve(jsonResponse({}));
     });
 
-    render(<NotificationList />);
+    renderList();
     await screen.findByTestId('notification-notif-1');
 
     await user.click(screen.getByTestId('select-notification-notif-1'));
@@ -236,7 +245,7 @@ describe('NotificationList', () => {
       return Promise.resolve(jsonResponse({}));
     });
 
-    render(<NotificationList />);
+    renderList();
     await screen.findByTestId('mark-all-read');
 
     await user.click(screen.getByTestId('mark-all-read'));
@@ -259,7 +268,7 @@ describe('NotificationList', () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(mockList(withIds()));
 
-    render(<NotificationList />);
+    renderList();
     await screen.findByTestId('notification-notif-1');
 
     await user.click(screen.getByTestId('open-notification-notif-1'));
@@ -279,7 +288,7 @@ describe('NotificationList', () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(mockList(withIds()));
 
-    render(<NotificationList />);
+    renderList();
     await screen.findByTestId('notification-notif-2');
 
     await user.click(screen.getByTestId('open-notification-notif-2'));
@@ -298,7 +307,7 @@ describe('NotificationList', () => {
       mockList(listResult([...many, makeNotification({ id: 'notif-20', isRead: true })], 21))
     );
 
-    render(<NotificationList />);
+    renderList();
     expect(await screen.findByTestId('notification-notif-0')).toBeInTheDocument();
     expect(screen.getByTestId('notification-range')).toHaveTextContent('1–20 of 21');
 

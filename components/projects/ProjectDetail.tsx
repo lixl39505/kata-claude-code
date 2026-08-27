@@ -10,10 +10,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { ErrorState, LoadingState } from '@/components/ui/states';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useFeedback } from '@/components/ui/feedback';
 import { ProjectMembers } from '@/components/projects/ProjectMembers';
 import { archiveProject, fetchProject, fetchProjectMembers } from '@/lib/api/projects';
 import type { Project, ProjectMember } from '@/lib/api/projects';
 import { ApiClientError } from '@/lib/api/client';
+import { friendlyApiError } from '@/lib/ui/errors';
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
 
@@ -22,14 +25,16 @@ interface DetailData {
   members: ProjectMember[];
 }
 
-const ARCHIVE_CONFIRM = 'Archive this project? Archived projects are marked read-only.';
+const ARCHIVE_ERROR = 'Failed to archive the project. Please try again.';
 
 export function ProjectDetail({ projectId }: { projectId: string }) {
   const { user } = useAuth();
+  const { showToast } = useFeedback();
   const [data, setData] = useState<DetailData | null>(null);
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [attempt, setAttempt] = useState(0);
   const [archiving, setArchiving] = useState(false);
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -86,7 +91,6 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
   async function handleArchive() {
     if (!data || archiving) return;
-    if (!window.confirm(ARCHIVE_CONFIRM)) return;
 
     setArchiving(true);
     setArchiveError(null);
@@ -96,8 +100,11 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       setData((prev) =>
         prev ? { ...prev, project: { ...prev.project, archived: true } } : prev
       );
-    } catch {
-      setArchiveError('Failed to archive the project. Please try again.');
+      setShowArchiveConfirm(false);
+      showToast('Project archived.');
+    } catch (error) {
+      // Keep the dialog open with the failure — never imply success.
+      setArchiveError(friendlyApiError(error, ARCHIVE_ERROR));
     } finally {
       setArchiving(false);
     }
@@ -169,7 +176,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             <button
               type="button"
               onClick={() => {
-                void handleArchive();
+                setArchiveError(null);
+                setShowArchiveConfirm(true);
               }}
               disabled={archiving}
               className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
@@ -181,17 +189,34 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         </div>
       </div>
 
-      {archiveError && (
-        <p className="mb-4 text-sm text-red-600" role="alert" data-testid="archive-error">
-          {archiveError}
-        </p>
-      )}
-
       <ProjectMembers
         projectId={project.id}
         members={members}
         isOwner={isOwner}
         onRefresh={refreshMembers}
+      />
+
+      <ConfirmDialog
+        open={showArchiveConfirm}
+        title="Archive this project?"
+        description={
+          <>
+            <span className="font-medium">{project.name}</span> will be marked
+            read-only. This cannot be undone from the UI.
+          </>
+        }
+        confirmLabel="Archive"
+        danger
+        busy={archiving}
+        error={archiveError}
+        onConfirm={() => {
+          void handleArchive();
+        }}
+        onCancel={() => {
+          if (archiving) return;
+          setShowArchiveConfirm(false);
+          setArchiveError(null);
+        }}
       />
     </div>
   );

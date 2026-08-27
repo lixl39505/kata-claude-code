@@ -4,6 +4,7 @@
  * Project members section: read-only list for everyone, management controls
  * (add / remove) for project owners. Errors from the backend (duplicate member,
  * unclosed-issue assignments, last-owner protection) are surfaced explicitly.
+ * Removal goes through the shared ConfirmDialog.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -15,28 +16,21 @@ import {
 import type { ProjectMember } from '@/lib/api/projects';
 import { fetchUsers } from '@/lib/api/users';
 import type { UserSummary } from '@/lib/api/users';
-import { ApiClientError } from '@/lib/api/client';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useFeedback } from '@/components/ui/feedback';
+import { FormError, FormSelect } from '@/components/ui/form';
+import { friendlyApiError } from '@/lib/ui/errors';
 
 const DEFAULT_ERROR = 'The operation failed. Please try again.';
 
-function friendlyApiError(error: unknown): string {
-  if (error instanceof ApiClientError) {
-    if (error.code === 'CONFLICT') {
-      return 'This user is already a member of the project.';
-    }
-    if (error.code === 'VALIDATION_ERROR') {
-      // Backend messages are user-facing (unclosed issues / last owner)
-      return error.message;
-    }
-    if (error.code === 'FORBIDDEN') {
-      return 'Only project owners can manage members.';
-    }
-    if (error.code === 'NOT_FOUND') {
-      return 'This user or project no longer exists.';
-    }
-  }
-  return DEFAULT_ERROR;
-}
+// Business-specific copy on top of the shared base mapping. VALIDATION_ERROR
+// messages from this endpoint are user-facing (unclosed issues / last owner).
+const MEMBER_ERROR_OVERRIDES = {
+  CONFLICT: 'This user is already a member of the project.',
+  VALIDATION_ERROR: (error: { message: string }) => error.message,
+  FORBIDDEN: 'Only project owners can manage members.',
+  NOT_FOUND: 'This user or project no longer exists.',
+} as const;
 
 function initials(name: string): string {
   return name.trim().slice(0, 1).toUpperCase() || '?';
@@ -53,13 +47,15 @@ export function ProjectMembers({
   isOwner: boolean;
   onRefresh: () => Promise<void> | void;
 }) {
+  const { showToast } = useFeedback();
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
   const [candidateId, setCandidateId] = useState('');
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
-  const [removingUserId, setRemovingUserId] = useState<string | null>(null);
+  const [pendingMember, setPendingMember] = useState<ProjectMember | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
   const isLastOwner = useMemo(
@@ -109,32 +105,31 @@ export function ProjectMembers({
       await addProjectMember(projectId, { userId: candidateId });
       setCandidateId('');
       setShowAddForm(false);
+      showToast('Member added.');
       await onRefresh();
     } catch (error) {
-      setAddError(friendlyApiError(error));
+      setAddError(friendlyApiError(error, DEFAULT_ERROR, MEMBER_ERROR_OVERRIDES));
     } finally {
       setAdding(false);
     }
   }
 
-  async function handleRemove(member: ProjectMember) {
-    if (removingUserId) return;
+  async function handleRemoveConfirmed() {
+    if (!pendingMember || removing) return;
 
-    const confirmed = window.confirm(
-      `Remove ${member.displayName} from this project?`
-    );
-    if (!confirmed) return;
-
-    setRemovingUserId(member.userId);
+    setRemoving(true);
     setRemoveError(null);
 
     try {
-      await removeProjectMember(projectId, member.userId);
+      await removeProjectMember(projectId, pendingMember.userId);
+      setPendingMember(null);
+      showToast('Member removed.');
       await onRefresh();
     } catch (error) {
-      setRemoveError(friendlyApiError(error));
+      // Keep the dialog open with the failure — never imply success.
+      setRemoveError(friendlyApiError(error, DEFAULT_ERROR, MEMBER_ERROR_OVERRIDES));
     } finally {
-      setRemovingUserId(null);
+      setRemoving(false);
     }
   }
 
@@ -143,7 +138,7 @@ export function ProjectMembers({
       className={`rounded-lg border bg-white p-6 ${'border-gray-200'}`}
       data-testid="project-members"
     >
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-gray-900">
           Members ({members.length})
         </h2>
@@ -168,41 +163,30 @@ export function ProjectMembers({
           className="mb-4 space-y-3 rounded-md border border-gray-200 bg-gray-50 p-4"
           data-testid="add-member-form"
         >
-          <div className="space-y-1">
-            <label
-              htmlFor="member-candidate"
-              className="block text-sm font-medium text-gray-700"
+          {candidates.length > 0 ? (
+            <FormSelect
+              id="member-candidate"
+              label="User"
+              required
+              value={candidateId}
+              onChange={(e) => setCandidateId(e.target.value)}
+              disabled={adding}
+              data-testid="member-candidate-select"
             >
-              User
-            </label>
-            {candidates.length > 0 ? (
-              <select
-                id="member-candidate"
-                value={candidateId}
-                onChange={(e) => setCandidateId(e.target.value)}
-                disabled={adding}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                data-testid="member-candidate-select"
-              >
-                <option value="">Select a user…</option>
-                {candidates.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.email})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p className="text-sm text-gray-500" data-testid="no-candidates">
-                No other registered users to add.
-              </p>
-            )}
-          </div>
-
-          {addError && (
-            <p className="text-sm text-red-600" role="alert" data-testid="add-member-error">
-              {addError}
+              <option value="">Select a user…</option>
+              {candidates.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.email})
+                </option>
+              ))}
+            </FormSelect>
+          ) : (
+            <p className="text-sm text-gray-500" data-testid="no-candidates">
+              No other registered users to add.
             </p>
           )}
+
+          <FormError error={addError} testId="add-member-error" />
 
           <button
             type="submit"
@@ -213,12 +197,6 @@ export function ProjectMembers({
             {adding ? 'Adding…' : 'Add member'}
           </button>
         </form>
-      )}
-
-      {removeError && (
-        <p className="mb-4 text-sm text-red-600" role="alert" data-testid="remove-member-error">
-          {removeError}
-        </p>
       )}
 
       {members.length === 0 ? (
@@ -262,13 +240,13 @@ export function ProjectMembers({
                     <button
                       type="button"
                       onClick={() => {
-                        void handleRemove(member);
+                        setRemoveError(null);
+                        setPendingMember(member);
                       }}
-                      disabled={removingUserId === member.userId}
-                      className="rounded-md border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="rounded-md border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                       data-testid={`remove-member-${member.userId}`}
                     >
-                      {removingUserId === member.userId ? 'Removing…' : 'Remove'}
+                      Remove
                     </button>
                   )}
                 </div>
@@ -277,6 +255,31 @@ export function ProjectMembers({
           })}
         </ul>
       )}
+
+      <ConfirmDialog
+        open={pendingMember !== null}
+        title="Remove this member?"
+        description={
+          pendingMember ? (
+            <>
+              <span className="font-medium">{pendingMember.displayName}</span> will
+              lose access to this project.
+            </>
+          ) : undefined
+        }
+        confirmLabel="Remove"
+        danger
+        busy={removing}
+        error={removeError}
+        onConfirm={() => {
+          void handleRemoveConfirmed();
+        }}
+        onCancel={() => {
+          if (removing) return;
+          setPendingMember(null);
+          setRemoveError(null);
+        }}
+      />
     </section>
   );
 }

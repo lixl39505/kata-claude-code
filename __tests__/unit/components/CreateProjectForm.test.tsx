@@ -122,7 +122,7 @@ describe('CreateProjectForm', () => {
     await user.click(screen.getByTestId('submit-create-project'));
 
     expect(await screen.findByTestId('form-error')).toHaveTextContent(
-      'Please check the form and try again.'
+      'Please check your input and try again.'
     );
   });
 

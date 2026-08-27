@@ -116,13 +116,14 @@ export function IssueActivity({
         Read-only history of system-recorded changes on this issue.
       </p>
 
-      {status === 'loading' && <LoadingState label="Loading activity…" />}
+      {status === 'loading' && <LoadingState label="Loading activity…" variant="inline" />}
 
       {status === 'error' && (
         <ErrorState
           title="Failed to load activity"
           description="Something went wrong while loading the activity. Please try again."
           onRetry={reload}
+          variant="inline"
         />
       )}
 
@@ -130,6 +131,7 @@ export function IssueActivity({
         <EmptyState
           title="No activity yet"
           description="Recorded changes on this issue will show up here."
+          variant="inline"
         />
       )}
 

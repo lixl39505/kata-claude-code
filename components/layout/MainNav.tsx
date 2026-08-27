@@ -27,7 +27,7 @@ export function MainNav() {
 
   return (
     <nav aria-label="Main navigation" className="flex items-center gap-1">
-      <ul className="flex items-center gap-1">
+      <ul className="flex flex-wrap items-center gap-1">
         {NAV_ITEMS.map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
 

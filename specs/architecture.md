@@ -84,7 +84,7 @@
     /notifications     # UnreadCountBadge / NotificationList / unread-sync(窗口事件)
     /projects          # ProjectList / CreateProjectForm / ProjectDetail / ProjectMembers
     /issues            # IssueList / CreateIssueForm / IssueDetail / IssueActivity / IssueViewTabs / IssueBatchBar
-    /ui                # LoadingState / ErrorState / EmptyState / FormField 等表单组件
+    /ui                # 共享交互层: states(loading/error/empty, page/inline) / ConfirmDialog / feedback(Toast) / form(FormField・FormSelect・FormTextarea・FormError・required・hideLabel)
 /lib/api
     client.ts          # apiFetch 基础封装 + ApiClientError
     auth.ts            # fetchCurrentUser / loginUser / logoutUser
@@ -94,6 +94,7 @@
     users.ts           # fetchUsers（成员候选来源, 不含 passwordHash）
 /lib/ui
     format.ts          # formatTime 等共享展示格式化工具（单一实现, 组件不得重复定义）
+    errors.ts          # friendlyApiError: ApiError code → 用户文案统一映射（基础映射 + 业务 override）
 ```
 
 前端调用边界：
@@ -117,6 +118,14 @@
 - Saved View 保存的是筛选定义（filters 对象）, 不复制 Issue 数据; 使用视图查询时 Issue 权限边界仍然生效
 - Dashboard 前端约束：统计数字必须来自 Dashboard Stats API (`GET /api/issues/stats/dashboard`), 禁止前端拉取全部 Issue 自行聚合; 统计范围保存在 URL query `?projectId=`（与 Issue 列表筛选同一约定）, 范围候选仅来自当前用户可访问 Project 列表; 范围失效（失去权限 / 不存在）时显示统一 Not Found 状态, 不以全 0 误导; closeReason 分布按后端枚举固定顺序展示并对缺失项补 0, 后端返回未知枚举值时原样渲染、不静默修正; closeReason 统计项不提供列表跳转（Issue 查询 API 不支持 closeReason 筛选）; Total / Open / Closed 卡片跳转复用 Issue 列表 URL query（state + projectId）
 - Issue Activity（审计日志）前端约束：Activity 区块为只读系统记录, 与评论区在结构上明确区分（独立 section / 扁平列表, 无写入口）; 数据来自 `GET /api/projects/:projectId/issues/:issueId/audit-logs`, action 文案映射以 `lib/db/issue-audit-logs.ts` 的 AuditLogAction 为准, 未知 action 原样展示原始名称兜底; 操作人名称复用详情页已加载的 members, 解析不到时退化展示 actorId, 不新增用户信息 API; 时间展示统一使用 `lib/ui/format.ts` 的 `formatTime`; 加载更多以 `offset=items.length` 追加并在 `items.length >= total` 后停止; Issue 切换时清理旧 Activity 状态; Activity 仅在详情 ready 后渲染, 无权限由详情页 FORBIDDEN / NOT_FOUND 整页状态兜底（不发起无效加载）
+- 统一交互规范（task-038 收敛, 全站生效）：
+  - **错误文案单一来源**：组件不得再本地定义错误码映射; 统一使用 `lib/ui/errors.ts` 的 `friendlyApiError(error, fallback, overrides?)`, 业务语义仅通过 overrides 声明（如 CONFLICT=重名、ProjectMembers 的 VALIDATION_ERROR 透传后端面向用户文案）; 不得渲染内部异常细节
+  - **UNAUTHENTICATED 统一处理**：`apiFetch` 在非 `/api/auth/*` 路径收到 401 UNAUTHENTICATED 时派发 `auth:session-expired` 窗口事件, AuthProvider 监听后整体进入 unauthenticated, 由 AuthGate 跳转登录（登录失败的 401 不触发）
+  - **Toast 反馈**：唯一反馈机制为 `components/ui/feedback.tsx`（FeedbackProvider + useFeedback, `(app)` layout 挂载, 右下角自动消失）; 弹出范围仅限"就地更新且变化易被忽略"的操作（批量操作 / 成员增删 / 项目归档 / Saved View 增删 / 通知批量已读）; 跳转型创建、评论发表、单条 issue 开关/指派/已读、登出**不弹**（避免提示与刷新叠加干扰）
+  - **危险操作确认**：统一使用 `components/ui/ConfirmDialog.tsx`（应用内模态, 禁用 window.confirm）; 覆盖项目归档 / 成员移除 / 批量 Close・Reopen・Assign / Saved View 删除; busy 期间双按钮禁用（禁止重复确认）, 失败时错误显示在对话框内且对话框保持打开（不得制造已成功假状态）
+  - **表单约定**：字段统一使用 form.tsx（FormField / FormSelect / FormTextarea, 支持 required 红星与 aria-required、hideLabel、字段级 error）; 表单级 / 区域级错误统一 FormError; 所有提交按钮 submitting 期间 disabled + pending 文案, 防重复提交
+  - **状态组件用法**：states.tsx 的 LoadingState / ErrorState / EmptyState 按 `variant="page" | "inline"` 使用 —— 页面级用 page（默认）, section 级（评论 / Activity）用 inline, 避免 40vh 空洞; EmptyState 支持 action 下一步入口
+  - **响应式基线**：AppShell header 与 MainNav 允许换行（不横向溢出）; 页面标题行统一 `flex flex-wrap items-center justify-between gap-3`; 长文本容器加 break-words, 行内可变文本加 truncate/max-w; 无固定宽度元素导致横向溢出
 
 认证保护约束：
 

@@ -11,25 +11,10 @@ import type { FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createProject, createProjectFormSchema } from '@/lib/api/projects';
-import { ApiClientError } from '@/lib/api/client';
-import { FormActions, FormField, FormTextarea } from '@/components/ui/form';
+import { friendlyApiError } from '@/lib/ui/errors';
+import { FormActions, FormError, FormField, FormTextarea } from '@/components/ui/form';
 
 const DEFAULT_ERROR = 'Failed to create the project. Please try again.';
-
-function friendlyApiError(error: unknown): string {
-  if (error instanceof ApiClientError) {
-    if (error.code === 'CONFLICT') {
-      return 'A project with this key already exists.';
-    }
-    if (error.code === 'VALIDATION_ERROR') {
-      return 'Please check the form and try again.';
-    }
-    if (error.code === 'NETWORK_ERROR') {
-      return 'Unable to reach the server. Please try again.';
-    }
-  }
-  return DEFAULT_ERROR;
-}
 
 type FieldErrors = Partial<Record<'name' | 'key' | 'description', string>>;
 
@@ -79,14 +64,18 @@ export function CreateProjectForm() {
       });
       router.push(`/projects/${project.id}`);
     } catch (error) {
-      setFormError(friendlyApiError(error));
+      setFormError(
+        friendlyApiError(error, DEFAULT_ERROR, {
+          CONFLICT: 'A project with this key already exists.',
+        })
+      );
       setSubmitting(false);
     }
   }
 
   return (
     <div className="mx-auto max-w-xl">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-gray-900">New Project</h1>
         <Link
           href="/projects"
@@ -104,6 +93,7 @@ export function CreateProjectForm() {
         <FormField
           id="name"
           label="Name"
+          required
           value={name}
           onChange={(e) => setName(e.target.value)}
           disabled={submitting}
@@ -114,6 +104,7 @@ export function CreateProjectForm() {
         <FormField
           id="key"
           label="Key"
+          required
           value={key}
           onChange={(e) => setKey(e.target.value)}
           disabled={submitting}
@@ -133,11 +124,7 @@ export function CreateProjectForm() {
           placeholder="What is this project about? (optional)"
         />
 
-        {formError && (
-          <p className="text-sm text-red-600" role="alert" data-testid="form-error">
-            {formError}
-          </p>
-        )}
+        <FormError error={formError} testId="form-error" />
 
         <FormActions>
           <button

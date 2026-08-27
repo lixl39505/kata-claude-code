@@ -252,6 +252,34 @@ export function batchUpdateIssues(
 }
 
 // ---------------------------------------------------------------------------
+// Dashboard stats
+// ---------------------------------------------------------------------------
+
+export interface CloseReasonStat {
+  closeReason: CloseReason;
+  count: number;
+}
+
+export interface DashboardStats {
+  total: number;
+  openCount: number;
+  closedCount: number;
+  closeReasonStats: { items: CloseReasonStat[]; total: number };
+}
+
+/**
+ * Load the dashboard summary stats for the current user's accessible scope.
+ * Without projectId this covers every accessible project; the backend returns
+ * zeroes (not an error) when the user has no access to the given project.
+ *
+ * @throws {ApiClientError} UNAUTHENTICATED (401) when not signed in
+ */
+export function fetchDashboardStats(projectId?: string): Promise<DashboardStats> {
+  const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+  return apiFetch<DashboardStats>(`/api/issues/stats/dashboard${query}`);
+}
+
+// ---------------------------------------------------------------------------
 // Preset views
 // ---------------------------------------------------------------------------
 

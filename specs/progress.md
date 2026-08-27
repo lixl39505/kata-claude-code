@@ -42,10 +42,11 @@
 - Project 成员管理前端界面（成员列表 / Owner 添加与移除 / 候选用户下拉 / 重复添加・未关闭 Issue 阻塞・最后 Owner 保护错误提示 / 非 Owner 只读）
 - 通知中心前端界面（通知列表 / 未读已读视觉状态 / 单条・批量・全部已读 / mention 评论锚点跳转 / 窗口事件同步导航未读徽标）
 - Issue 效率型前端界面（高级筛选与排序 / URL query 状态恢复 / 批量选择・关闭・重开・指派 / 预设视图 / Saved View 创建・使用・删除）
+- Issue Dashboard 前端界面（Total / Open / Closed 统计卡片 / closeReason 分布 / Project 范围切换 / 统计到 Issue 列表跳转 / loading・empty・error 状态）
 
 ## 当前任务
 
-- Issue 效率型前端界面（task-035-issue-productivity-ui）- 已完成
+- Issue Dashboard 前端界面（task-036-dashboard-ui）- 已完成
 
 ## 近期待办候选
 
@@ -87,4 +88,5 @@
 - 用户可以通过 UI 登录 / 退出并使用应用壳导航 ✅
 - 用户可以通过 UI 创建 / 查看 / 归档 Project ✅
 - 用户可以通过 UI 创建 / 查看 / 关闭 / 重开 / 指派 / 评论 Issue ✅
+- 用户可以通过 Dashboard 查看 Issue 统计与 closeReason 分布 ✅
 - 用户可以查看操作记录（审计日志）

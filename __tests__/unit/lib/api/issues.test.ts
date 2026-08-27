@@ -11,6 +11,7 @@ import {
   fetchComments,
   createComment,
   batchUpdateIssues,
+  fetchDashboardStats,
   fetchPresetViews,
   fetchPresetViewResults,
   fetchSavedViews,
@@ -220,6 +221,57 @@ describe('issue API client', () => {
       await expect(
         batchUpdateIssues({ issueIds: ['issue-1'], assigneeId: 'user-2' })
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+  });
+
+  describe('fetchDashboardStats', () => {
+    it('GETs the dashboard stats endpoint without a scope by default', async () => {
+      const body = {
+        total: 10,
+        openCount: 6,
+        closedCount: 4,
+        closeReasonStats: {
+          items: [
+            { closeReason: 'COMPLETED', count: 3 },
+            { closeReason: 'NOT_PLANNED', count: 1 },
+          ],
+          total: 4,
+        },
+      };
+      fetchMock.mockResolvedValue(jsonResponse(body));
+
+      const result = await fetchDashboardStats();
+
+      expect(result).toEqual(body);
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/issues/stats/dashboard');
+      expect(init.method).toBeUndefined();
+    });
+
+    it('scopes the request with projectId when provided', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({
+          total: 0,
+          openCount: 0,
+          closedCount: 0,
+          closeReasonStats: { items: [], total: 0 },
+        })
+      );
+
+      await fetchDashboardStats('project-1');
+
+      const [path] = calledRequest();
+      expect(path).toBe('/api/issues/stats/dashboard?projectId=project-1');
+    });
+
+    it('propagates unauthenticated errors', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'UNAUTHENTICATED', message: 'Authentication required' }, 401)
+      );
+
+      await expect(fetchDashboardStats()).rejects.toMatchObject({
+        code: 'UNAUTHENTICATED',
+      });
     });
   });
 

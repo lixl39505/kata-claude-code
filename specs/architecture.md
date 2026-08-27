@@ -66,7 +66,8 @@
 /app
     /(app)/            # 受保护路由组（客户端守卫）
         layout.tsx     # AuthProvider + AuthGate + AppShell
-        dashboard/ notifications/
+        dashboard/     # Dashboard 统计页（?projectId= 范围切换, 统计卡片跳转 /issues）
+        notifications/
         issues/        # Issue 列表页（URL query 保存筛选）
         issues/new     # Issue 创建页（?projectId= 继承上下文）
         issues/[id]    # Issue 详情页（?projectId= 辅助定位, API 为嵌套路径）
@@ -79,6 +80,7 @@
 /components
     /auth              # AuthProvider / AuthGate / LoginForm
     /layout            # AppShell / MainNav
+    /dashboard         # DashboardView / StatCard / CloseReasonBreakdown
     /notifications     # UnreadCountBadge / NotificationList / unread-sync(窗口事件)
     /projects          # ProjectList / CreateProjectForm / ProjectDetail / ProjectMembers
     /issues            # IssueList / CreateIssueForm / IssueDetail / IssueViewTabs / IssueBatchBar
@@ -88,7 +90,7 @@
     auth.ts            # fetchCurrentUser / loginUser / logoutUser
     notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember
-    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment / batchUpdateIssues / preset・saved view 函数
+    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssueState / updateIssueAssignee / fetchComments / createComment / batchUpdateIssues / fetchDashboardStats / preset・saved view 函数
     users.ts           # fetchUsers（成员候选来源, 不含 passwordHash）
 ```
 
@@ -111,6 +113,7 @@
 - Issue 列表状态唯一来源是 URL query（筛选 + 排序 + 视图模式 view=/sv= + 分页 offset）; 批量选择是仅存的本地状态, 且在 query 变化时清空
 - 批量操作约束：后端 `PATCH /api/issues` 事务原子（整体成功/失败）, UI 不得呈现部分成功; 批量关闭固定 closeReason COMPLETED（API 不支持传参, UI 文案明示）; 批量指派要求 assignee 是所有受影响 project 成员, UI 仅在选中项同属单一 project 时提供候选
 - Saved View 保存的是筛选定义（filters 对象）, 不复制 Issue 数据; 使用视图查询时 Issue 权限边界仍然生效
+- Dashboard 前端约束：统计数字必须来自 Dashboard Stats API (`GET /api/issues/stats/dashboard`), 禁止前端拉取全部 Issue 自行聚合; 统计范围保存在 URL query `?projectId=`（与 Issue 列表筛选同一约定）, 范围候选仅来自当前用户可访问 Project 列表; 范围失效（失去权限 / 不存在）时显示统一 Not Found 状态, 不以全 0 误导; closeReason 分布按后端枚举固定顺序展示并对缺失项补 0, 后端返回未知枚举值时原样渲染、不静默修正; closeReason 统计项不提供列表跳转（Issue 查询 API 不支持 closeReason 筛选）; Total / Open / Closed 卡片跳转复用 Issue 列表 URL query（state + projectId）
 
 认证保护约束：
 

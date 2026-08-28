@@ -98,11 +98,18 @@ export const issueFiltersSchema = z.object({
 
 export type IssueFiltersInput = z.infer<typeof issueFiltersSchema>;
 
+export const batchIssueTargetSchema = z.object({
+  id: z.string().min(1, 'Issue ID cannot be empty'),
+  expectedUpdatedAt: z.string().min(1, 'expectedUpdatedAt is required'),
+});
+
+export type BatchIssueTarget = z.infer<typeof batchIssueTargetSchema>;
+
 export const batchUpdateIssuesSchema = z
   .object({
-    issueIds: z
-      .array(z.string().min(1, 'Issue ID cannot be empty'))
-      .min(1, 'At least one issue ID is required')
+    issues: z
+      .array(batchIssueTargetSchema)
+      .min(1, 'At least one issue is required')
       .max(100, 'Cannot batch update more than 100 issues at once'),
     state: z.enum(['OPEN', 'CLOSED']).optional(),
     assigneeId: z.string().uuid('Invalid assignee ID').nullable().optional(),
@@ -116,15 +123,14 @@ export const batchUpdateIssuesSchema = z
   )
   .refine(
     (data) => {
-      // Validate state transition rules
-      if (data.state === 'OPEN') {
-        return true; // OPEN state never has closeReason
-      }
-      return true; // CLOSED state validation handled in service layer
+      // Duplicate targets would apply the same update twice and make the
+      // optimistic-lock version ambiguous
+      const ids = data.issues.map((issue) => issue.id);
+      return new Set(ids).size === ids.length;
     },
     {
-      message: 'Invalid state transition',
-      path: ['state'],
+      message: 'Duplicate issue IDs are not allowed in a batch update',
+      path: ['issues'],
     }
   );
 

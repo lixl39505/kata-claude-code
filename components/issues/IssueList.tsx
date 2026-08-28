@@ -466,7 +466,10 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
 
       {mode === 'filters' && status === 'ready' && (
         <IssueBatchBar
-          selectedIds={Array.from(selected)}
+          targets={selectedIssues.map((issue) => ({
+            id: issue.id,
+            expectedUpdatedAt: issue.updatedAt,
+          }))}
           selectedCount={selected.size}
           singleProjectId={singleProjectId}
           members={batchMembers}

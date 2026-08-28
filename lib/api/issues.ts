@@ -291,19 +291,29 @@ export function updateIssue(
 // Batch operations
 // ---------------------------------------------------------------------------
 
+export interface BatchIssueTarget {
+  id: string;
+  /** Version of the issue the user currently sees (optimistic locking). */
+  expectedUpdatedAt: string;
+}
+
 export interface BatchUpdateIssuesInput {
-  issueIds: string[];
+  issues: BatchIssueTarget[];
   state?: IssueState;
   assigneeId?: string | null;
 }
 
 /**
  * Batch-update issues (state and/or assignee). Atomic: either all issues are
- * updated or none. Batch closing always uses closeReason COMPLETED — the
- * backend batch endpoint does not accept a close reason.
+ * updated or none — including their audit logs. Every target must carry the
+ * updatedAt of the issue as the user saw it in the list; a stale version on
+ * any target makes the whole batch fail with CONFLICT (nothing applied).
+ * Batch closing always uses closeReason COMPLETED — the backend batch
+ * endpoint does not accept a close reason.
  *
- * @throws {ApiClientError} FORBIDDEN when the user lacks access to any issue,
- * or when the assignee is not a member of every affected project
+ * @throws {ApiClientError} CONFLICT when any issue changed after the list
+ * was loaded, FORBIDDEN when the user lacks access to any issue or when the
+ * assignee is not a member of every affected project
  */
 export function batchUpdateIssues(
   input: BatchUpdateIssuesInput

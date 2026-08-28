@@ -580,7 +580,13 @@ export async function listIssuesWithFilters(
 }
 
 /**
- * Batch update multiple issues
+ * Batch update multiple issues.
+ *
+ * Every target carries its own expectedUpdatedAt (optimistic locking). The
+ * updates run in a single transaction: if any target's version is stale the
+ * whole batch — including issues already updated inside the transaction and
+ * their audit logs — is rolled back and a CONFLICT is returned. Partial
+ * success is never possible.
  */
 export async function batchUpdateIssues(data: BatchUpdateIssuesInput): Promise<{
   success: true;
@@ -593,13 +599,13 @@ export async function batchUpdateIssues(data: BatchUpdateIssuesInput): Promise<{
   requireWriteAccess(user);
 
   // Validate all issue IDs exist and user has access to them
-  const issuesToUpdate: Issue[] = [];
+  const issuesToUpdate: Array<{ issue: Issue; expectedUpdatedAt: string }> = [];
   const projectsMap = new Map<string, boolean>(); // Cache project access checks
 
-  for (const issueId of data.issueIds) {
-    const issue = findIssueById(db, issueId);
+  for (const target of data.issues) {
+    const issue = findIssueById(db, target.id);
     if (!issue) {
-      throw new NotFoundError(`Issue ${issueId} not found`);
+      throw new NotFoundError(`Issue ${target.id} not found`);
     }
 
     // ADMIN can update any issue; MEMBER must be a member of the project
@@ -611,15 +617,15 @@ export async function batchUpdateIssues(data: BatchUpdateIssuesInput): Promise<{
     }
 
     if (!hasAccess) {
-      throw new ForbiddenError(`You do not have access to issue ${issueId}`);
+      throw new ForbiddenError(`You do not have access to issue ${target.id}`);
     }
 
     // MEMBER state changes follow the single-issue rule: assignee only
     if (data.state !== undefined && !isAdmin(user) && issue.assigneeId !== user.id) {
-      throw new ForbiddenError(`Only the assignee or an admin can change the state of issue ${issueId}`);
+      throw new ForbiddenError(`Only the assignee or an admin can change the state of issue ${target.id}`);
     }
 
-    issuesToUpdate.push(issue);
+    issuesToUpdate.push({ issue, expectedUpdatedAt: target.expectedUpdatedAt });
   }
 
   // If setting an assignee, verify the user exists and is a member of all affected projects
@@ -631,7 +637,7 @@ export async function batchUpdateIssues(data: BatchUpdateIssuesInput): Promise<{
       }
 
       // Verify assignee is a member of all unique projects affected by this batch
-      const uniqueProjectIds = [...new Set(issuesToUpdate.map(issue => issue.projectId))];
+      const uniqueProjectIds = [...new Set(issuesToUpdate.map(({ issue }) => issue.projectId))];
       for (const projectId of uniqueProjectIds) {
         if (!isProjectMemberDb(db, projectId, data.assigneeId)) {
           throw new ForbiddenError('Assignee must be a member of all affected projects');
@@ -643,11 +649,12 @@ export async function batchUpdateIssues(data: BatchUpdateIssuesInput): Promise<{
   // Validate state transitions and prepare updates
   const updates: Array<{
     issue: Issue;
+    expectedUpdatedAt: string;
     newState?: IssueState;
     newCloseReason: CloseReason | null;
   }> = [];
 
-  for (const issue of issuesToUpdate) {
+  for (const { issue, expectedUpdatedAt } of issuesToUpdate) {
     const updateData: {
       state?: IssueState;
       closeReason?: CloseReason | null;
@@ -662,68 +669,87 @@ export async function batchUpdateIssues(data: BatchUpdateIssuesInput): Promise<{
 
     updates.push({
       issue,
+      expectedUpdatedAt,
       newState: updateData.state,
       newCloseReason: updateData.closeReason ?? null,
     });
   }
 
-  // Use transaction to ensure atomicity
+  // Use transaction to ensure atomicity: every update carries its own
+  // expectedUpdatedAt so a stale version on any target rolls back everything.
+  // The promise must be awaited: otherwise a rejection inside the transaction
+  // would be discarded and the batch would falsely report success.
   let updatedCount = 0;
-  executeInTransactionAsync(db, (txnDb) => {
-    for (const { issue, newState, newCloseReason } of updates) {
-      const updateFields: {
-        status?: IssueState;
-        closeReason?: CloseReason | null;
-        assigneeId?: string | null;
-      } = {};
+  try {
+    await executeInTransactionAsync(db, (txnDb) => {
+      for (const { issue, expectedUpdatedAt, newState, newCloseReason } of updates) {
+        const updateFields: {
+          status?: IssueState;
+          closeReason?: CloseReason | null;
+          assigneeId?: string | null;
+        } = {};
 
-      if (newState !== undefined) {
-        updateFields.status = newState;
-        updateFields.closeReason = newCloseReason;
+        if (newState !== undefined) {
+          updateFields.status = newState;
+          updateFields.closeReason = newCloseReason;
+        }
+
+        if (data.assigneeId !== undefined) {
+          updateFields.assigneeId = data.assigneeId;
+        }
+
+        // Update the issue with optimistic locking (per-target version)
+        const updatedIssue = updateIssueDb(txnDb, issue.id, updateFields, expectedUpdatedAt);
+        if (!updatedIssue) {
+          throw new InternalError(`Failed to update issue ${issue.id}`);
+        }
+
+        // Write audit logs for changes
+        if (newState !== undefined && newState !== issue.status) {
+          createIssueAuditLog(txnDb, {
+            issueId: issue.id,
+            projectId: issue.projectId,
+            actorId: user.id,
+            action: 'ISSUE_STATUS_CHANGED',
+            fromStatus: issue.status,
+            toStatus: newState,
+          });
+        }
+
+        if (data.assigneeId !== undefined && data.assigneeId !== issue.assigneeId) {
+          createIssueAuditLog(txnDb, {
+            issueId: issue.id,
+            projectId: issue.projectId,
+            actorId: user.id,
+            action: 'ISSUE_ASSIGNEE_CHANGED',
+            fromAssigneeId: issue.assigneeId,
+            toAssigneeId: data.assigneeId,
+            fromStatus: null,
+            toStatus: null,
+          });
+        }
+
+        updatedCount++;
       }
-
-      if (data.assigneeId !== undefined) {
-        updateFields.assigneeId = data.assigneeId;
-      }
-
-      // Update the issue
-      const updatedIssue = updateIssueDb(txnDb, issue.id, updateFields);
-      if (!updatedIssue) {
-        throw new InternalError(`Failed to update issue ${issue.id}`);
-      }
-
-      // Write audit logs for changes
-      if (newState !== undefined && newState !== issue.status) {
-        createIssueAuditLog(txnDb, {
-          issueId: issue.id,
-          projectId: issue.projectId,
-          actorId: user.id,
-          action: 'ISSUE_STATUS_CHANGED',
-          fromStatus: issue.status,
-          toStatus: newState,
-        });
-      }
-
-      if (data.assigneeId !== undefined && data.assigneeId !== issue.assigneeId) {
-        createIssueAuditLog(txnDb, {
-          issueId: issue.id,
-          projectId: issue.projectId,
-          actorId: user.id,
-          action: 'ISSUE_ASSIGNEE_CHANGED',
-          fromAssigneeId: issue.assigneeId,
-          toAssigneeId: data.assigneeId,
-          fromStatus: null,
-          toStatus: null,
-        });
-      }
-
-      updatedCount++;
+    });
+  } catch (error) {
+    // Optimistic locking conflict: the transaction has been rolled back —
+    // no issue update, no audit log of this batch survived
+    if (error instanceof Error && 'code' in error && error.code === 'CONFLICT') {
+      const conflictError = error as Error & { code: string; currentIssue?: Issue };
+      throw new ConflictError(
+        'Some issues were modified after the list was loaded. The batch update was not applied. Please reload and try again.',
+        {
+          currentIssue: conflictError.currentIssue,
+        }
+      );
     }
-  });
+    throw error;
+  }
 
   // Log batch update
   logInfo('Issues batch updated', {
-    issueCount: data.issueIds.length,
+    issueCount: data.issues.length,
     updatedCount,
     state: data.state,
     assigneeId: data.assigneeId,

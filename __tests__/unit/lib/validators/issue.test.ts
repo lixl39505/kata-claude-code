@@ -229,8 +229,16 @@ describe('Issue Validators', () => {
   });
 
   describe('batchUpdateIssuesSchema', () => {
+    const T1 = '2024-01-01T00:00:00.000Z';
+    const T2 = '2024-01-02T00:00:00.000Z';
+    const T3 = '2024-01-03T00:00:00.000Z';
+
     const validData = {
-      issueIds: ['issue-1', 'issue-2', 'issue-3'],
+      issues: [
+        { id: 'issue-1', expectedUpdatedAt: T1 },
+        { id: 'issue-2', expectedUpdatedAt: T2 },
+        { id: 'issue-3', expectedUpdatedAt: T3 },
+      ],
       state: 'CLOSED' as const,
     };
 
@@ -241,7 +249,10 @@ describe('Issue Validators', () => {
 
     it('should validate batch update with assignee change', () => {
       const data = {
-        issueIds: ['issue-1', 'issue-2'],
+        issues: [
+          { id: 'issue-1', expectedUpdatedAt: T1 },
+          { id: 'issue-2', expectedUpdatedAt: T2 },
+        ],
         assigneeId: '123e4567-e89b-12d3-a456-426614174000',
       };
       const result = batchUpdateIssuesSchema.parse(data);
@@ -250,7 +261,7 @@ describe('Issue Validators', () => {
 
     it('should validate batch update with both state and assignee changes', () => {
       const data = {
-        issueIds: ['issue-1'],
+        issues: [{ id: 'issue-1', expectedUpdatedAt: T1 }],
         state: 'CLOSED' as const,
         assigneeId: '123e4567-e89b-12d3-a456-426614174000',
       };
@@ -260,24 +271,62 @@ describe('Issue Validators', () => {
 
     it('should validate batch update with null assignee', () => {
       const data = {
-        issueIds: ['issue-1'],
+        issues: [{ id: 'issue-1', expectedUpdatedAt: T1 }],
         assigneeId: null,
       };
       const result = batchUpdateIssuesSchema.parse(data);
       expect(result).toEqual(data);
     });
 
-    it('should reject empty issueIds array', () => {
+    it('should reject empty issues array', () => {
       const data = {
-        issueIds: [],
+        issues: [],
         state: 'CLOSED' as const,
       };
       expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
     });
 
-    it('should reject issueIds with empty strings', () => {
+    it('should reject issues with empty string ids', () => {
       const data = {
-        issueIds: ['issue-1', '', 'issue-3'],
+        issues: [
+          { id: 'issue-1', expectedUpdatedAt: T1 },
+          { id: '', expectedUpdatedAt: T2 },
+        ],
+        state: 'CLOSED' as const,
+      };
+      expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
+    });
+
+    it('should reject a target missing expectedUpdatedAt', () => {
+      const data = {
+        issues: [{ id: 'issue-1' }],
+        state: 'CLOSED' as const,
+      };
+      expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
+    });
+
+    it('should reject a target with empty expectedUpdatedAt', () => {
+      const data = {
+        issues: [{ id: 'issue-1', expectedUpdatedAt: '' }],
+        state: 'CLOSED' as const,
+      };
+      expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
+    });
+
+    it('should reject duplicate issue ids', () => {
+      const data = {
+        issues: [
+          { id: 'issue-1', expectedUpdatedAt: T1 },
+          { id: 'issue-1', expectedUpdatedAt: T2 },
+        ],
+        state: 'CLOSED' as const,
+      };
+      expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
+    });
+
+    it('should reject the legacy issueIds shape without version info', () => {
+      const data = {
+        issueIds: ['issue-1', 'issue-2'],
         state: 'CLOSED' as const,
       };
       expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
@@ -285,7 +334,10 @@ describe('Issue Validators', () => {
 
     it('should reject batch with more than 100 issues', () => {
       const data = {
-        issueIds: Array.from({ length: 101 }, (_, i) => `issue-${i}`),
+        issues: Array.from({ length: 101 }, (_, i) => ({
+          id: `issue-${i}`,
+          expectedUpdatedAt: T1,
+        })),
         state: 'CLOSED' as const,
       };
       expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
@@ -293,23 +345,26 @@ describe('Issue Validators', () => {
 
     it('should accept exactly 100 issues', () => {
       const data = {
-        issueIds: Array.from({ length: 100 }, (_, i) => `issue-${i}`),
+        issues: Array.from({ length: 100 }, (_, i) => ({
+          id: `issue-${i}`,
+          expectedUpdatedAt: T1,
+        })),
         state: 'CLOSED' as const,
       };
       const result = batchUpdateIssuesSchema.parse(data);
-      expect(result.issueIds).toHaveLength(100);
+      expect(result.issues).toHaveLength(100);
     });
 
     it('should reject batch with no update fields', () => {
       const data = {
-        issueIds: ['issue-1'],
+        issues: [{ id: 'issue-1', expectedUpdatedAt: T1 }],
       };
       expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
     });
 
     it('should reject invalid state values', () => {
       const data = {
-        issueIds: ['issue-1'],
+        issues: [{ id: 'issue-1', expectedUpdatedAt: T1 }],
         state: 'INVALID_STATE',
       };
       expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
@@ -317,7 +372,7 @@ describe('Issue Validators', () => {
 
     it('should reject invalid assigneeId format', () => {
       const data = {
-        issueIds: ['issue-1'],
+        issues: [{ id: 'issue-1', expectedUpdatedAt: T1 }],
         assigneeId: 'not-a-uuid',
       };
       expect(() => batchUpdateIssuesSchema.parse(data)).toThrow(ZodError);
@@ -325,7 +380,7 @@ describe('Issue Validators', () => {
 
     it('should accept single issue in batch', () => {
       const data = {
-        issueIds: ['issue-1'],
+        issues: [{ id: 'issue-1', expectedUpdatedAt: T1 }],
         state: 'OPEN' as const,
       };
       const result = batchUpdateIssuesSchema.parse(data);

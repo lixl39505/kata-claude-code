@@ -92,7 +92,7 @@
     auth.ts            # fetchCurrentUser / loginUser / logoutUser（CurrentUser 含 role）
     notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember（成员 name 字段）
-    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssue（title・description 编辑）/ updateIssueState / updateIssueAssignee / fetchComments / createComment / deleteComment / batchUpdateIssues / fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
+    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssue（title・description 编辑）/ updateIssueState / updateIssueAssignee / fetchComments / createComment / deleteComment / batchUpdateIssues（每条目标携带 expectedUpdatedAt）/ fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
     users.ts           # fetchUsers（{items,total}, 含 role, 不含 passwordHash）/ updateUserRole
 /lib/ui
     format.ts          # formatTime 等共享展示格式化工具（单一实现, 组件不得重复定义）
@@ -120,7 +120,7 @@
 - 未读数同步策略：不引入全局状态框架, 使用窗口事件（components/notifications/unread-sync.ts）——已读操作成功后派发, UnreadCountBadge 监听并重新拉取后端真实 count; 失败不派发, 计数不会错误减少
 - 通知跳转约定：MENTION 通知跳转 `/issues/:issueId?projectId=…#comment-<commentId>`, IssueDetail 评论节点携带 `id="comment-<id>"` 锚点并滚动高亮; 目标资源无权限/不存在由 IssueDetail 统一 Forbidden / Not Found 状态兜底, 通知不绕过权限
 - Issue 列表状态唯一来源是 URL query（筛选 + 排序 + 视图模式 view=/sv= + 分页 offset）; 批量选择是仅存的本地状态, 且在 query 变化时清空
-- 批量操作约束：后端 `PATCH /api/issues` 事务原子（整体成功/失败）, UI 不得呈现部分成功; 批量关闭固定 closeReason COMPLETED（API 不支持传参, UI 文案明示）; 批量指派要求 assignee 是所有受影响 project 成员, UI 仅在选中项同属单一 project 时提供候选; VIEWER 不显示批量选择（后端同样拒绝）; MEMBER 的批量状态变更逐条校验 assignee 归属
+- 批量操作约束：后端 `PATCH /api/issues` 事务原子（整体成功/失败）, UI 不得呈现部分成功; 每个批量目标携带独立 `expectedUpdatedAt`（乐观锁, 任一冲突整体 rollback 返回 CONFLICT）, 前端提交用户当前列表所见版本, CONFLICT 后显示统一 conflict 反馈并提供 reload（reload 清空旧 selection）, 不弹成功反馈; 批量关闭固定 closeReason COMPLETED（API 不支持传参, UI 文案明示）; 批量指派要求 assignee 是所有受影响 project 成员, UI 仅在选中项同属单一 project 时提供候选; VIEWER 不显示批量选择（后端同样拒绝）; MEMBER 的批量状态变更逐条校验 assignee 归属
 - Saved View 保存的是筛选定义（filters 对象）, 不复制 Issue 数据; 使用视图查询时 Issue 权限边界仍然生效
 - Dashboard 前端约束：统计数字必须来自 Dashboard Stats API (`GET /api/issues/stats/dashboard`), 禁止前端拉取全部 Issue 自行聚合; 统计范围保存在 URL query `?projectId=`（与 Issue 列表筛选同一约定）, 范围候选仅来自当前用户可访问 Project 列表; 范围失效（失去权限 / 不存在）时显示统一 Not Found 状态, 不以全 0 误导; closeReason 分布按后端枚举固定顺序展示并对缺失项补 0, 后端返回未知枚举值时原样渲染、不静默修正; closeReason 统计项不提供列表跳转（Issue 查询 API 不支持 closeReason 筛选）; Total / Open / Closed 卡片跳转复用 Issue 列表 URL query（state + projectId）
 - Issue Activity（审计日志）前端约束：Activity 区块为只读系统记录, 与评论区在结构上明确区分（独立 section / 扁平列表, 无写入口）; 数据来自 `GET /api/projects/:projectId/issues/:issueId/audit-logs`, action 文案映射以 `lib/db/issue-audit-logs.ts` 的 AuditLogAction 为准, 未知 action 原样展示原始名称兜底; 操作人名称复用详情页已加载的 members, 解析不到时退化展示 actorId, 不新增用户信息 API; 时间展示统一使用 `lib/ui/format.ts` 的 `formatTime`; 加载更多以 `offset=items.length` 追加并在 `items.length >= total` 后停止; Issue 切换时清理旧 Activity 状态; Activity 仅在详情 ready 后渲染, 无权限由详情页 FORBIDDEN / NOT_FOUND 整页状态兜底（不发起无效加载）
@@ -388,9 +388,13 @@ Project 成员关系（project_members.role）：
 
 - Issue 更新必须使用乐观锁（updatedAt）
   - 所有更新操作（状态、指派、标题、描述）必须提供 `expectedUpdatedAt` 参数
-  - 数据库层在更新前校验 `expectedUpdatedAt` 是否与当前记录一致
+  - 数据库层在更新前校验 `expectedUpdatedAt` 是否与当前记录一致, 且 UPDATE 语句本身携带 `updated_at` 版本条件（原子保护, 不允许"先 SELECT 再无版本条件 UPDATE"）
   - 不一致时抛出 `CONFLICT` 错误，包含当前 issue 数据
   - 状态变更必须原子执行
+- 批量操作同样属于乐观锁保护范围
+  - `PATCH /api/issues` 的每个批量目标必须独立携带 `expectedUpdatedAt`（请求形状 `{ issues: [{ id, expectedUpdatedAt }], state?, assigneeId? }`）, 不接受仅 `issueIds` 的无版本请求
+  - Service 在同一事务中逐条执行真实版本校验; 任意目标冲突立即返回 `CONFLICT`, 整个 batch（含已执行条目及其 AuditLog / Notification 副作用）全部 rollback, 保持 all-or-nothing
+  - ADMIN 也不能绕过版本校验; 前端提交用户当前列表所见版本, CONFLICT 后提示重新加载并清除旧 selection
 - Issue 状态变更必须通过统一状态机函数, 禁止直接修改状态字段
   - 非法转换必须抛出错误
 - 发生冲突必须返回 CONFLICT 错误

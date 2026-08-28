@@ -246,30 +246,56 @@ describe('issue API client', () => {
   });
 
   describe('batchUpdateIssues', () => {
-    it('PATCHes /api/issues with the batch payload', async () => {
+    it('PATCHes /api/issues with per-target versions in the payload', async () => {
       fetchMock.mockResolvedValue(jsonResponse({ success: true, updatedCount: 3 }));
 
-      const result = await batchUpdateIssues({
-        issueIds: ['issue-1', 'issue-2', 'issue-3'],
-        state: 'CLOSED',
-      });
+      const issues = [
+        { id: 'issue-1', expectedUpdatedAt: '2024-01-01T00:00:00.000Z' },
+        { id: 'issue-2', expectedUpdatedAt: '2024-01-02T00:00:00.000Z' },
+        { id: 'issue-3', expectedUpdatedAt: '2024-01-03T00:00:00.000Z' },
+      ];
+
+      const result = await batchUpdateIssues({ issues, state: 'CLOSED' });
 
       expect(result.updatedCount).toBe(3);
       const [path, init] = calledRequest();
       expect(path).toBe('/api/issues');
       expect(init.method).toBe('PATCH');
-      expect(init.body).toBe(
-        JSON.stringify({ issueIds: ['issue-1', 'issue-2', 'issue-3'], state: 'CLOSED' })
-      );
+      expect(init.body).toBe(JSON.stringify({ issues, state: 'CLOSED' }));
     });
 
     it('accepts an assignee payload (null clears)', async () => {
       fetchMock.mockResolvedValue(jsonResponse({ success: true, updatedCount: 1 }));
 
-      await batchUpdateIssues({ issueIds: ['issue-1'], assigneeId: null });
+      await batchUpdateIssues({
+        issues: [{ id: 'issue-1', expectedUpdatedAt: '2024-01-01T00:00:00.000Z' }],
+        assigneeId: null,
+      });
 
       const [, init] = calledRequest();
-      expect(JSON.parse(String(init.body))).toEqual({ issueIds: ['issue-1'], assigneeId: null });
+      expect(JSON.parse(String(init.body))).toEqual({
+        issues: [{ id: 'issue-1', expectedUpdatedAt: '2024-01-01T00:00:00.000Z' }],
+        assigneeId: null,
+      });
+    });
+
+    it('propagates CONFLICT when any target is stale', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          {
+            code: 'CONFLICT',
+            message: 'Some issues were modified after the list was loaded.',
+          },
+          409
+        )
+      );
+
+      await expect(
+        batchUpdateIssues({
+          issues: [{ id: 'issue-1', expectedUpdatedAt: '2024-01-01T00:00:00.000Z' }],
+          state: 'CLOSED',
+        })
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
     });
 
     it('propagates forbidden errors for cross-project assignees', async () => {
@@ -281,7 +307,10 @@ describe('issue API client', () => {
       );
 
       await expect(
-        batchUpdateIssues({ issueIds: ['issue-1'], assigneeId: 'user-2' })
+        batchUpdateIssues({
+          issues: [{ id: 'issue-1', expectedUpdatedAt: '2024-01-01T00:00:00.000Z' }],
+          assigneeId: 'user-2',
+        })
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
   });

@@ -480,7 +480,10 @@ describe('IssueList', () => {
       ([path, init]) => path === '/api/issues' && init?.method === 'PATCH'
     ) as [string, RequestInit];
     expect(JSON.parse(String(batchCall[1].body))).toEqual({
-      issueIds: ['issue-1', 'issue-2'],
+      issues: [
+        { id: 'issue-1', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'issue-2', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' },
+      ],
       state: 'CLOSED',
     });
     expect(await screen.findByTestId('toast')).toHaveTextContent('Updated 2 issue(s).');
@@ -517,6 +520,47 @@ describe('IssueList', () => {
     expect(screen.queryByTestId('confirm-dialog')).toBeNull();
     // Selection preserved — the user only cancelled the dialog
     expect(screen.getByTestId('batch-selected-count')).toHaveTextContent('2 selected');
+  });
+
+  it('shows a conflict banner (no success toast) and clears selection after reload when the batch conflicts', async () => {
+    fetchMock.mockImplementation(
+      mockApi({
+        issues: listResult([makeIssue(), makeIssue({ id: 'issue-2', title: 'Second' })]),
+        batch: {
+          code: 'CONFLICT',
+          message: 'Some issues were modified after the list was loaded.',
+        },
+        batchStatus: 409,
+      })
+    );
+    const user = userEvent.setup();
+
+    renderList();
+    await screen.findByTestId('select-all-issues');
+
+    await user.click(screen.getByTestId('select-all-issues'));
+    await user.click(screen.getByTestId('batch-close'));
+    await user.click(await screen.findByTestId('confirm-dialog-confirm'));
+
+    // Nothing was applied — the dialog closes, the banner explains, no toast
+    expect(await screen.findByTestId('batch-conflict-banner')).toBeVisible();
+    expect(screen.getByTestId('batch-conflict-message')).toHaveTextContent(
+      /was not applied/i
+    );
+    expect(screen.queryByTestId('confirm-dialog')).toBeNull();
+    expect(screen.queryByTestId('toast')).toBeNull();
+
+    // Reload refreshes the list and clears the stale selection
+    await user.click(screen.getByTestId('batch-conflict-reload'));
+
+    await waitFor(() => {
+      const listCalls = fetchMock.mock.calls.filter(([path]) => path.startsWith('/api/issues?'));
+      expect(listCalls.length).toBeGreaterThanOrEqual(2);
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('issue-batch-bar')).toBeNull();
+    });
+    expect(screen.getByTestId('select-all-issues')).not.toBeChecked();
   });
 
   it('does not re-confirm while a batch request is in flight (no duplicate submit)', async () => {
@@ -574,7 +618,7 @@ describe('IssueList', () => {
       ([path, init]) => path === '/api/issues' && init?.method === 'PATCH'
     ) as [string, RequestInit];
     expect(JSON.parse(String(batchCall[1].body))).toEqual({
-      issueIds: ['issue-1'],
+      issues: [{ id: 'issue-1', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' }],
       state: 'OPEN',
     });
   });
@@ -608,7 +652,10 @@ describe('IssueList', () => {
       ([path, init]) => path === '/api/issues' && init?.method === 'PATCH'
     ) as [string, RequestInit];
     expect(JSON.parse(String(batchCall[1].body))).toEqual({
-      issueIds: ['issue-1', 'issue-2'],
+      issues: [
+        { id: 'issue-1', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'issue-2', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' },
+      ],
       assigneeId: 'user-2',
     });
   });

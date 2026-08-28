@@ -128,13 +128,35 @@ export function updateIssue(
   values.push(now);
   values.push(issueId);
 
-  const stmt = db.prepare(`
-    UPDATE issues
-    SET ${fields.join(', ')}
-    WHERE id = ?
-  `);
+  // The UPDATE itself carries the version condition, so a concurrent write
+  // landing between the read above and this statement cannot be overwritten
+  let stmt: Database.Statement;
 
-  stmt.run(...values);
+  if (expectedUpdatedAt !== undefined) {
+    stmt = db.prepare(`
+      UPDATE issues
+      SET ${fields.join(', ')}
+      WHERE id = ? AND updated_at = ?
+    `);
+    values.push(expectedUpdatedAt);
+
+    const result = stmt.run(...values);
+    if (result.changes === 0) {
+      // Version mismatch — reload to decide between conflict and disappearance
+      const latest = findIssueById(db, issueId);
+      const error = new Error('Issue has been modified by another user') as IssueUpdateConflictError;
+      error.code = 'CONFLICT';
+      error.currentIssue = latest ?? current;
+      throw error;
+    }
+  } else {
+    stmt = db.prepare(`
+      UPDATE issues
+      SET ${fields.join(', ')}
+      WHERE id = ?
+    `);
+    stmt.run(...values);
+  }
 
   return findIssueById(db, issueId);
 }

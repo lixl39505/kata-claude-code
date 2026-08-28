@@ -8,11 +8,16 @@
  * every selected issue belongs to the same project (the backend requires the
  * assignee to be a member of all affected projects). Every action goes
  * through the shared ConfirmDialog.
+ *
+ * Each target carries the updatedAt the user saw in the list (optimistic
+ * locking). On CONFLICT nothing was applied — the dialog closes and a banner
+ * asks the user to reload, which also clears the stale selection.
  */
 
 import { useState } from 'react';
 import { batchUpdateIssues } from '@/lib/api/issues';
-import type { IssueState } from '@/lib/api/issues';
+import type { BatchIssueTarget, IssueState } from '@/lib/api/issues';
+import { ApiClientError } from '@/lib/api/client';
 import type { ProjectMember } from '@/lib/api/projects';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useFeedback } from '@/components/ui/feedback';
@@ -29,13 +34,14 @@ type PendingAction =
   | { kind: 'assign'; assigneeId: string; assigneeName: string };
 
 export function IssueBatchBar({
-  selectedIds,
+  targets,
   selectedCount,
   singleProjectId,
   members,
   onDone,
 }: {
-  selectedIds: string[];
+  /** Selected issues with the version the user currently sees */
+  targets: BatchIssueTarget[];
   selectedCount: number;
   /** Project of every selected issue, or null when the selection spans projects */
   singleProjectId: string | null;
@@ -48,6 +54,7 @@ export function IssueBatchBar({
   const [running, setRunning] = useState(false);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
 
   if (selectedCount === 0) {
     return null;
@@ -67,17 +74,30 @@ export function IssueBatchBar({
     setActionError(null);
 
     try {
-      await batchUpdateIssues({ issueIds: selectedIds, ...update });
+      await batchUpdateIssues({ issues: targets, ...update });
       setAssigneeId('');
       setPending(null);
+      setConflict(false);
       showToast(`Updated ${selectedCount} issue(s).`);
       await onDone();
     } catch (error) {
-      // Keep the dialog open with the failure — never imply success.
-      setActionError(friendlyApiError(error, DEFAULT_ERROR, { FORBIDDEN: FORBIDDEN_HINT }));
+      if (error instanceof ApiClientError && error.code === 'CONFLICT') {
+        // Nothing was applied — drop the dialog and offer a reload, which
+        // also clears the now-stale selection.
+        setPending(null);
+        setConflict(true);
+      } else {
+        // Keep the dialog open with the failure — never imply success.
+        setActionError(friendlyApiError(error, DEFAULT_ERROR, { FORBIDDEN: FORBIDDEN_HINT }));
+      }
     } finally {
       setRunning(false);
     }
+  }
+
+  async function reloadAfterConflict() {
+    setConflict(false);
+    await onDone();
   }
 
   return (
@@ -85,6 +105,30 @@ export function IssueBatchBar({
       className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-gray-300 bg-gray-50 px-4 py-2.5"
       data-testid="issue-batch-bar"
     >
+      {conflict && (
+        <div
+          className="flex w-full flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          role="alert"
+          data-testid="batch-conflict-banner"
+        >
+          <span data-testid="batch-conflict-message">
+            Some of the selected issues changed after the list was loaded. The
+            batch update was not applied — nothing was changed.
+          </span>
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => {
+              void reloadAfterConflict();
+            }}
+            className="rounded-md border border-amber-400 px-3 py-1 font-medium text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+            data-testid="batch-conflict-reload"
+          >
+            Reload
+          </button>
+        </div>
+      )}
+
       <span className="text-sm font-medium text-gray-700" data-testid="batch-selected-count">
         {selectedCount} selected
       </span>

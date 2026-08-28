@@ -5,6 +5,7 @@ import {
   NotFoundError,
   ForbiddenError,
   InvalidStateTransitionError,
+  ConflictError,
 } from '@/lib/errors';
 import type { BatchUpdateIssuesInput } from '@/lib/validators/issue';
 
@@ -86,7 +87,7 @@ describe('Issue Batch Operations', () => {
     createdById: 'user-123',
     assigneeId: 'user-456',
     createdAt: '2024-01-01T00:00:00.000Z',
-    updatedAt: '2024-01-01T00:00:00.000Z',
+    updatedAt: '2024-01-02T00:00:00.000Z',
   };
 
   const mockIssue3 = {
@@ -99,7 +100,7 @@ describe('Issue Batch Operations', () => {
     createdById: 'user-123',
     assigneeId: null,
     createdAt: '2024-01-01T00:00:00.000Z',
-    updatedAt: '2024-01-01T00:00:00.000Z',
+    updatedAt: '2024-01-03T00:00:00.000Z',
   };
 
   const mockAssignee = {
@@ -113,6 +114,12 @@ describe('Issue Batch Operations', () => {
   };
 
   const mockDb = {} as ReturnType<typeof getDb>;
+
+  /** Build a batch target from an issue fixture (the version the user saw). */
+  const target = (issue: { id: string; updatedAt: string }) => ({
+    id: issue.id,
+    expectedUpdatedAt: issue.updatedAt,
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -131,14 +138,14 @@ describe('Issue Batch Operations', () => {
       createdById: 'user-123',
       assigneeId: fields.assigneeId !== undefined ? fields.assigneeId : null,
       createdAt: '2024-01-01T00:00:00.000Z',
-      updatedAt: '2024-01-01T00:00:00.000Z',
+      updatedAt: '2024-01-02T00:00:00.000Z',
     }));
   });
 
   describe('batchUpdateIssues - State Updates', () => {
     it('should batch update issue states successfully', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1', 'issue-2'],
+        issues: [target(mockIssue1), target(mockIssue2)],
         state: 'CLOSED',
       };
 
@@ -159,9 +166,41 @@ describe('Issue Batch Operations', () => {
       expect(mockCreateIssueAuditLog).toHaveBeenCalledTimes(2);
     });
 
+    it('should pass each target expectedUpdatedAt to the optimistic lock', async () => {
+      const input: BatchUpdateIssuesInput = {
+        issues: [target(mockIssue1), target(mockIssue2)],
+        state: 'CLOSED',
+      };
+
+      mockFindIssueById.mockClear();
+      mockFindIssueById.mockImplementation((db, id) => {
+        if (id === 'issue-1') return mockIssue1;
+        if (id === 'issue-2') return mockIssue2;
+        return null;
+      });
+
+      await batchUpdateIssues(input);
+
+      expect(mockUpdateIssue).toHaveBeenCalledTimes(2);
+      expect(mockUpdateIssue).toHaveBeenNthCalledWith(
+        1,
+        mockDb,
+        'issue-1',
+        { status: 'CLOSED', closeReason: 'COMPLETED' },
+        mockIssue1.updatedAt
+      );
+      expect(mockUpdateIssue).toHaveBeenNthCalledWith(
+        2,
+        mockDb,
+        'issue-2',
+        { status: 'CLOSED', closeReason: 'COMPLETED' },
+        mockIssue2.updatedAt
+      );
+    });
+
     it('should reopen multiple issues successfully', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-3'],
+        issues: [target(mockIssue3)],
         state: 'OPEN',
       };
 
@@ -185,7 +224,7 @@ describe('Issue Batch Operations', () => {
 
     it('should throw InvalidStateTransitionError for invalid transitions', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-3'],
+        issues: [target(mockIssue3)],
         state: 'CLOSED',
       };
 
@@ -198,7 +237,7 @@ describe('Issue Batch Operations', () => {
   describe('batchUpdateIssues - Assignee Updates', () => {
     it('should batch update assignees successfully', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1', 'issue-3'],
+        issues: [target(mockIssue1), target(mockIssue3)],
         assigneeId: 'user-789',
       };
 
@@ -223,7 +262,7 @@ describe('Issue Batch Operations', () => {
 
     it('should clear assignees when set to null', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-2'],
+        issues: [target(mockIssue2)],
         assigneeId: null,
       };
 
@@ -247,7 +286,7 @@ describe('Issue Batch Operations', () => {
 
     it('should throw NotFoundError when assignee does not exist', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1'],
+        issues: [target(mockIssue1)],
         assigneeId: 'non-existent-user',
       };
 
@@ -259,7 +298,7 @@ describe('Issue Batch Operations', () => {
 
     it('should throw ForbiddenError when assignee is not project member', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1'],
+        issues: [target(mockIssue1)],
         assigneeId: 'user-789',
       };
 
@@ -274,7 +313,7 @@ describe('Issue Batch Operations', () => {
   describe('batchUpdateIssues - Mixed Updates', () => {
     it('should update both state and assignee in single batch', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1'],
+        issues: [target(mockIssue1)],
         state: 'CLOSED',
         assigneeId: 'user-789',
       };
@@ -293,12 +332,107 @@ describe('Issue Batch Operations', () => {
     });
   });
 
+  describe('batchUpdateIssues - Optimistic Locking', () => {
+    const conflictOn = (issueId: string) => {
+      const error = new Error('Issue has been modified by another user') as Error & {
+        code: string;
+        currentIssue?: unknown;
+      };
+      error.code = 'CONFLICT';
+      error.currentIssue = { ...mockIssue2, updatedAt: '2024-01-09T00:00:00.000Z' };
+      mockUpdateIssue.mockImplementation((db, id) => {
+        if (id === issueId) throw error;
+        return { ...mockIssue1, updatedAt: '2024-01-05T00:00:00.000Z' };
+      });
+      return error;
+    };
+
+    it('should throw ConflictError when the first target has a stale version', async () => {
+      const input: BatchUpdateIssuesInput = {
+        issues: [target(mockIssue1), target(mockIssue2)],
+        state: 'CLOSED',
+      };
+
+      mockFindIssueById.mockClear();
+      mockFindIssueById.mockImplementation((db, id) => {
+        if (id === 'issue-1') return mockIssue1;
+        if (id === 'issue-2') return mockIssue2;
+        return null;
+      });
+      conflictOn('issue-1');
+
+      await expect(batchUpdateIssues(input)).rejects.toThrow(ConflictError);
+      // The first update already conflicted — the second must never run
+      expect(mockUpdateIssue).toHaveBeenCalledTimes(1);
+    });
+
+    it('should throw ConflictError when a middle target has a stale version', async () => {
+      const mockIssue0 = { ...mockIssue1, id: 'issue-0', updatedAt: '2024-01-04T00:00:00.000Z' };
+      const input: BatchUpdateIssuesInput = {
+        issues: [target(mockIssue0), target(mockIssue1), target(mockIssue2)],
+        state: 'CLOSED',
+      };
+
+      mockFindIssueById.mockClear();
+      mockFindIssueById.mockImplementation((db, id) => {
+        if (id === 'issue-0') return mockIssue0;
+        if (id === 'issue-1') return mockIssue1;
+        if (id === 'issue-2') return mockIssue2;
+        return null;
+      });
+      conflictOn('issue-1');
+
+      await expect(batchUpdateIssues(input)).rejects.toThrow(ConflictError);
+      // issue-0 ran before the conflict; the transaction rollback is verified
+      // against a real database in issue-batch-rollback.test.ts
+      expect(mockUpdateIssue).toHaveBeenCalledTimes(2);
+      expect(mockUpdateIssue).not.toHaveBeenCalledWith(
+        expect.anything(),
+        'issue-2',
+        expect.anything(),
+        expect.anything()
+      );
+    });
+
+    it('should throw ConflictError when the last target has a stale version', async () => {
+      const input: BatchUpdateIssuesInput = {
+        issues: [target(mockIssue1), target(mockIssue2)],
+        state: 'CLOSED',
+      };
+
+      mockFindIssueById.mockClear();
+      mockFindIssueById.mockImplementation((db, id) => {
+        if (id === 'issue-1') return mockIssue1;
+        if (id === 'issue-2') return mockIssue2;
+        return null;
+      });
+      conflictOn('issue-2');
+
+      await expect(batchUpdateIssues(input)).rejects.toThrow(
+        'Some issues were modified after the list was loaded. The batch update was not applied. Please reload and try again.'
+      );
+    });
+
+    it('should reject even for an ADMIN with a stale version (no bypass)', async () => {
+      const input: BatchUpdateIssuesInput = {
+        issues: [target(mockIssue1)],
+        state: 'CLOSED',
+      };
+
+      mockFindIssueById.mockReturnValue(mockIssue1);
+      conflictOn('issue-1');
+
+      expect(mockUser.role).toBe('ADMIN'); // the batch user is an admin
+      await expect(batchUpdateIssues(input)).rejects.toThrow(ConflictError);
+    });
+  });
+
   describe('batchUpdateIssues - Role rules', () => {
     it('should reject batch operations from a VIEWER', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'VIEWER' as const });
 
       await expect(
-        batchUpdateIssues({ issueIds: ['issue-1'], state: 'CLOSED' })
+        batchUpdateIssues({ issues: [target(mockIssue1)], state: 'CLOSED' })
       ).rejects.toThrow(ForbiddenError);
     });
 
@@ -310,20 +444,24 @@ describe('Issue Batch Operations', () => {
       });
 
       await expect(
-        batchUpdateIssues({ issueIds: ['issue-1'], state: 'CLOSED' })
+        batchUpdateIssues({ issues: [target(mockIssue1)], state: 'CLOSED' })
       ).rejects.toThrow(ForbiddenError);
       expect(mockUpdateIssue).not.toHaveBeenCalled();
     });
 
     it('should allow a MEMBER batch state change on issues assigned to them', async () => {
+      const memberIssue = { ...mockIssue1, assigneeId: mockUser.id };
       mockRequireAuthenticatedUser.mockResolvedValue({ ...mockUser, role: 'MEMBER' as const });
-      mockFindIssueById.mockReturnValue({ ...mockIssue1, assigneeId: mockUser.id });
+      mockFindIssueById.mockReturnValue(memberIssue);
       mockUpdateIssue.mockImplementation((_db, _id, fields) => ({
         ...mockIssue1,
         ...fields,
       }));
 
-      const result = await batchUpdateIssues({ issueIds: ['issue-1'], state: 'CLOSED' });
+      const result = await batchUpdateIssues({
+        issues: [target(memberIssue)],
+        state: 'CLOSED',
+      });
 
       expect(result.updatedCount).toBe(1);
     });
@@ -332,7 +470,7 @@ describe('Issue Batch Operations', () => {
   describe('batchUpdateIssues - Permission Control', () => {
     it('should throw ForbiddenError when user lacks access to issue', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1'],
+        issues: [target(mockIssue1)],
         state: 'CLOSED',
       };
 
@@ -345,7 +483,7 @@ describe('Issue Batch Operations', () => {
 
     it('should validate access for each issue individually', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1', 'issue-2'],
+        issues: [target(mockIssue1), target(mockIssue2)],
         state: 'CLOSED',
       };
 
@@ -371,7 +509,7 @@ describe('Issue Batch Operations', () => {
   describe('batchUpdateIssues - Error Handling', () => {
     it('should throw NotFoundError when issue does not exist', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['non-existent-issue'],
+        issues: [{ id: 'non-existent-issue', expectedUpdatedAt: '2024-01-01T00:00:00.000Z' }],
         state: 'CLOSED',
       };
 
@@ -380,9 +518,9 @@ describe('Issue Batch Operations', () => {
       await expect(batchUpdateIssues(input)).rejects.toThrow(NotFoundError);
     });
 
-    it('should throw ValidationError when issueIds is empty', async () => {
+    it('should throw ValidationError when issues is empty', async () => {
       const input = {
-        issueIds: [],
+        issues: [],
         state: 'CLOSED',
       } as BatchUpdateIssuesInput;
 
@@ -393,7 +531,7 @@ describe('Issue Batch Operations', () => {
 
     it('should fail when no update fields are provided', async () => {
       const input = {
-        issueIds: ['issue-1'],
+        issues: [target(mockIssue1)],
       } as BatchUpdateIssuesInput;
 
       // This should be caught by schema validation before reaching service
@@ -405,7 +543,7 @@ describe('Issue Batch Operations', () => {
   describe('batchUpdateIssues - Edge Cases', () => {
     it('should handle single issue in batch', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1'],
+        issues: [target(mockIssue1)],
         state: 'CLOSED',
       };
 
@@ -427,7 +565,7 @@ describe('Issue Batch Operations', () => {
       };
 
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-1', 'issue-4'],
+        issues: [target(mockIssue1), target(mockIssueFromOtherProject)],
         state: 'CLOSED',
       };
 
@@ -450,7 +588,7 @@ describe('Issue Batch Operations', () => {
 
     it('should not write audit logs when values do not change', async () => {
       const input: BatchUpdateIssuesInput = {
-        issueIds: ['issue-3'],
+        issues: [target(mockIssue3)],
         assigneeId: null,
       };
 

@@ -50,10 +50,11 @@
 - User 模型统一（id / email / name / role / createdAt / updatedAt; displayName 全链路移除, members・mentions・通知作者统一 name; /api/auth/me 与 /api/users 返回统一模型, /api/users 改为 { items, total } 并包含 role）
 - closeReason 枚举收敛确认（合法值固定 COMPLETED / NOT_PLANNED / DUPLICATE; 历史 OTHER 数据经 migration 010 迁移为 NOT_PLANNED; Zod / TypeScript / API / UI / 测试全部无 OTHER）
 - Issue 剩余核心 UI 功能闭环（title / description 详情页内联编辑 IssueEditForm・权限入口 ADMIN 任意 / MEMBER 创建者 / VIEWER 无・乐观锁与 CONFLICT 共享 banner 重载重试・校验错误保留输入; 评论删除 UI・ConfirmDialog 确认・权限入口 ADMIN 任意 / MEMBER 自己的 / VIEWER 无・失败评论保留; PATCH /api/issues/:id 响应修正为返回完整 Issue）
+- Issue 批量操作乐观锁对齐（task-042-batch-optimistic-locking, 关闭 Task 041 审计 F-003 HIGH）: 批量请求改为 `issues: [{ id, expectedUpdatedAt }]` 逐目标携带版本, Validator 强制版本字段与 id 去重并拒绝旧 issueIds 形状; Service 在同一事务内逐条真实版本校验, 任一 CONFLICT 整体 rollback（含 AuditLog 等同事务副作用）, ADMIN 不绕过; DB 层 UPDATE 语句携带 updated_at 版本条件（原子保护）; 修复批量事务 Promise 未 await 导致失败仍返回 success 的缺陷; 前端提交列表所见版本, CONFLICT 显示统一 conflict 反馈并提供 reload（清空旧 selection）
 
 ## 当前任务
 
-- Issue 剩余核心 UI 功能闭环（task-040-remaining-issue-ui-closure）- 已完成
+- Issue 批量操作乐观锁对齐（task-042-batch-optimistic-locking）- 已完成
 
 ## 近期待办候选
 
@@ -75,6 +76,7 @@
 - 是否需要多用户协作（成员系统）✅ 已实现
 - 是否需要权限模型（RBAC 或简化版）✅ 用户级 RBAC（ADMIN / MEMBER / VIEWER）已正式实现
 - 是否需要通知系统 ✅ 已实现（mention / assignee 变更 / 未读计数 / 批量已读）
+- 批量操作绕过乐观锁的并发覆盖风险（Task 041 审计 F-003, HIGH）✅ Task 042 已关闭（每目标 expectedUpdatedAt + 事务内逐条校验 + 任一冲突整体 rollback）
 
 ## 完成判断（MVP）
 

@@ -29,6 +29,7 @@ const ACTION_LABELS: Record<string, string> = {
   PROJECT_MEMBER_ADDED: 'Added project member',
   PROJECT_MEMBER_REMOVED: 'Removed project member',
   PROJECT_ARCHIVED: 'Archived project',
+  ISSUE_PRIORITY_CHANGED: 'Changed priority',
 };
 
 function actionLabel(action: string): string {

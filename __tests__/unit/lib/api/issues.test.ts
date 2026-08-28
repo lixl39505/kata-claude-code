@@ -8,6 +8,7 @@ import {
   fetchIssue,
   updateIssueState,
   updateIssueAssignee,
+  updateIssuePriority,
   updateIssue,
   fetchComments,
   createComment,
@@ -216,6 +217,40 @@ describe('issue API client', () => {
       await expect(
         updateIssue('issue-1', {
           title: 'New title',
+          expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+        })
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+    });
+  });
+
+  describe('updateIssuePriority', () => {
+    it('PATCHes /api/issues/:id/priority with the enum and version token', async () => {
+      const updated = { id: 'issue-1', priority: 'HIGH', updatedAt: '2026-02-01T00:00:00.000Z' };
+      fetchMock.mockResolvedValue(jsonResponse(updated));
+
+      const result = await updateIssuePriority('issue-1', {
+        priority: 'HIGH',
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      const [path, init] = calledRequest();
+      expect(path).toBe('/api/issues/issue-1/priority');
+      expect(init?.method).toBe('PATCH');
+      expect(JSON.parse(init?.body as string)).toEqual({
+        priority: 'HIGH',
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
+      expect(result).toEqual(updated);
+    });
+
+    it('propagates conflict errors for stale expectedUpdatedAt', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ code: 'CONFLICT', message: 'stale' }, 409)
+      );
+
+      await expect(
+        updateIssuePriority('issue-1', {
+          priority: 'HIGH',
           expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
         })
       ).rejects.toMatchObject({ code: 'CONFLICT' });

@@ -62,6 +62,7 @@ describe('Project Members Database Layer', () => {
         description TEXT,
         status TEXT NOT NULL,
         close_reason TEXT,
+        priority TEXT NOT NULL DEFAULT 'MEDIUM',
         created_by_id TEXT NOT NULL,
         assignee_id TEXT,
         created_at TEXT NOT NULL,
@@ -84,9 +85,9 @@ describe('Project Members Database Layer', () => {
       INSERT INTO project_members VALUES ('member2', 'project1', 'user2', 'MEMBER', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
       INSERT INTO project_members VALUES ('member3', 'project2', 'user1', 'OWNER', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
 
-      INSERT INTO issues VALUES ('issue1', 'project1', 'Issue One', 'Description', 'OPEN', NULL, 'user1', 'user2', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
-      INSERT INTO issues VALUES ('issue2', 'project1', 'Issue Two', 'Description', 'CLOSED', 'COMPLETED', 'user1', 'user2', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
-      INSERT INTO issues VALUES ('issue3', 'project1', 'Issue Three', 'Description', 'OPEN', NULL, 'user1', 'user2', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
+      INSERT INTO issues VALUES ('issue1', 'project1', 'Issue One', 'Description', 'OPEN', NULL, 'MEDIUM', 'user1', 'user2', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
+      INSERT INTO issues VALUES ('issue2', 'project1', 'Issue Two', 'Description', 'CLOSED', 'COMPLETED', 'MEDIUM', 'user1', 'user2', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
+      INSERT INTO issues VALUES ('issue3', 'project1', 'Issue Three', 'Description', 'OPEN', NULL, 'MEDIUM', 'user1', 'user2', '2024-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z');
     `);
   });
 

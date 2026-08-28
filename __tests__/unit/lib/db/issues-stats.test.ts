@@ -44,6 +44,7 @@ describe('Issue Close Reason Stats - Database Layer', () => {
         description TEXT,
         status TEXT NOT NULL,
         close_reason TEXT,
+        priority TEXT NOT NULL DEFAULT 'MEDIUM',
         created_by_id TEXT NOT NULL,
         assignee_id TEXT,
         created_at TEXT NOT NULL,

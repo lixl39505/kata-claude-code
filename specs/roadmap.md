@@ -34,6 +34,7 @@
 - 高级筛选（多条件组合 + 保存）
 - 自定义视图（如 backlog / my issues）
 - 基础统计（数量 / 状态分布）
+- Issue priority（四级优先级标记 / 筛选 / 业务权重排序, 按需迭代阶段补全）
 
 目标：从"能用" → "高效使用" ✅
 
@@ -57,8 +58,8 @@
 Phase 1–4 全部完成, 系统具备完整闭环能力：
 
 - 认证 + 用户级 RBAC + Project 成员双层权限
-- Issue 全生命周期（创建 / 编辑 / 状态 / 指派 / 评论 / 批量 / 视图 / 统计）
+- Issue 全生命周期（创建 / 编辑 / 状态 / 指派 / priority / 评论 / 批量 / 视图 / 统计）
 - 审计与通知
 - 完整前端界面（列表 / 详情 / Dashboard / 通知中心 / 角色管理）
 
-剩余 UI 功能闭环（Issue title / description 编辑 UI、Comment 删除 UI）已完成, 不新增超出 Requirements 的业务能力, 后续进入实际使用、Bug Fix 与按需迭代阶段。
+剩余 UI 功能闭环（Issue title / description 编辑 UI、Comment 删除 UI）与 Issue priority 已完成（priority 于实际使用前按 Task 043 补全纳入产品）, 不新增超出 Requirements 的业务能力, 后续进入实际使用、Bug Fix 与按需迭代阶段。

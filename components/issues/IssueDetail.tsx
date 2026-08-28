@@ -27,9 +27,11 @@ import {
   fetchComments,
   fetchIssue,
   updateIssueAssignee,
+  updateIssuePriority,
   updateIssueState,
+  ISSUE_PRIORITY_LABELS,
 } from '@/lib/api/issues';
-import type { CloseReason, CommentWithMentions, Issue } from '@/lib/api/issues';
+import type { CloseReason, CommentWithMentions, Issue, IssuePriority } from '@/lib/api/issues';
 import { fetchProject, fetchProjectMembers } from '@/lib/api/projects';
 import type { Project, ProjectMember } from '@/lib/api/projects';
 import { ApiClientError } from '@/lib/api/client';
@@ -80,6 +82,9 @@ export function IssueDetail({
   const [closeReason, setCloseReason] = useState<CloseReason>('COMPLETED');
   const [savingAssignee, setSavingAssignee] = useState(false);
   const [assigneeError, setAssigneeError] = useState<string | null>(null);
+
+  const [savingPriority, setSavingPriority] = useState(false);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
 
   const [commentText, setCommentText] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
@@ -266,6 +271,31 @@ export function IssueDetail({
       }
     } finally {
       setSavingAssignee(false);
+    }
+  }
+
+  // Priority is a team attribute: ADMIN anywhere, MEMBER inside their
+  // projects (canWrite), VIEWER read-only — the backend enforces the same.
+  async function changePriority(nextPriority: IssuePriority) {
+    if (!data || savingPriority) return;
+
+    setSavingPriority(true);
+    setPriorityError(null);
+    try {
+      const updated = await updateIssuePriority(issueId, {
+        priority: nextPriority,
+        expectedUpdatedAt: data.issue.updatedAt,
+      });
+      applyUpdatedIssue(updated);
+    } catch (error) {
+      // Shown next to the select (near the trigger), like the assignee error.
+      if (error instanceof ApiClientError && error.code === 'CONFLICT') {
+        setConflict(true);
+      } else {
+        setPriorityError(friendlyApiError(error, ACTION_ERROR));
+      }
+    } finally {
+      setSavingPriority(false);
     }
   }
 
@@ -561,6 +591,37 @@ export function IssueDetail({
         <section className="rounded-lg border border-gray-200 bg-white p-6 text-sm">
           <h2 className="mb-3 text-base font-semibold text-gray-900">Details</h2>
           <dl className="space-y-3">
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-gray-400">
+                Priority
+              </dt>
+              <dd className="mt-0.5">
+                {canWrite ? (
+                  <div className="space-y-1">
+                    <select
+                      value={issue.priority}
+                      onChange={(e) => {
+                        void changePriority(e.target.value as IssuePriority);
+                      }}
+                      disabled={savingPriority}
+                      className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                      data-testid="priority-select"
+                    >
+                      {(Object.keys(ISSUE_PRIORITY_LABELS) as IssuePriority[]).map((value) => (
+                        <option key={value} value={value}>
+                          {ISSUE_PRIORITY_LABELS[value]}
+                        </option>
+                      ))}
+                    </select>
+                    <FormError error={priorityError} testId="priority-error" />
+                  </div>
+                ) : (
+                  <span data-testid="issue-priority-label">
+                    {ISSUE_PRIORITY_LABELS[issue.priority] ?? issue.priority}
+                  </span>
+                )}
+              </dd>
+            </div>
             <div>
               <dt className="text-xs uppercase tracking-wide text-gray-400">
                 Assignee

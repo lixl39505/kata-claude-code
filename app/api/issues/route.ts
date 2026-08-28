@@ -11,10 +11,13 @@ export async function GET(request: NextRequest) {
     const filters = {
       projectId: searchParams.get('projectId') || undefined,
       state: (searchParams.get('state') as 'OPEN' | 'CLOSED' | null) || undefined,
+      priority:
+        (searchParams.get('priority') as 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW' | null) ||
+        undefined,
       assigneeId: searchParams.get('assigneeId') || undefined,
       limit: searchParams.get('limit') || undefined,
       offset: searchParams.get('offset') || undefined,
-      sortBy: (searchParams.get('sortBy') as 'createdAt' | null) || undefined,
+      sortBy: (searchParams.get('sortBy') as 'createdAt' | 'priority' | null) || undefined,
       order: (searchParams.get('order') as 'asc' | 'desc' | null) || undefined,
     };
 

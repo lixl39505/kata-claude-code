@@ -18,7 +18,8 @@
 - 单组织
 - 固定 RBAC（系统级 ADMIN / MEMBER / VIEWER + Project 成员关系）
 - 基础状态流转
-- 基础列表筛选
+- 多条件组合列表筛选（project / state / assignee / priority）与排序（创建时间 / priority 业务权重）
+- 效率型能力：批量操作（状态 / 指派）、预设视图、个人保存视图、Dashboard 统计、通知
 
 不支持：
 
@@ -49,23 +50,25 @@
 - 编辑任意 Issue
 - 修改任意 Issue 状态
 - 修改任意 Issue assignee
+- 修改任意 Issue priority
 - 评论任意 Issue
 - 删除任意评论
 - 管理 Project 成员（添加 / 移除）
 - 查看审计日志
 - 使用批量操作
-- 使用统计 / Dashboard / Saved View / Notification
+- 使用统计 / Dashboard / Saved View / Preset View / Notification
 
 ### Member
 
 - 查看自己可访问的 Project（需为 Project 成员）
-- 创建 Issue（在自己所属 Project 内）
+- 创建 Issue（在自己所属 Project 内，可设置 priority）
 - 编辑自己创建的 Issue
 - 修改自己负责（assignee）的 Issue 状态
 - 指派负责人
+- 修改所属 Project 内 Issue 的 priority（不要求是创建者或负责人）
 - 评论（自己所属 Project 的 Issue）
 - 删除自己的评论
-- 使用筛选 / 批量操作 / Saved View / Notification
+- 使用筛选 / 批量操作 / Saved View / Preset View / Notification
 - 不可执行 Admin 专属操作（创建 / 归档 Project、管理成员、管理角色）
 
 ### Viewer
@@ -73,7 +76,7 @@
 只读角色：
 
 - 可查看有权限访问的 Project
-- 可查看有权限访问的 Issue
+- 可查看有权限访问的 Issue（含 priority，可筛选 / 排序）
 - 可查看评论
 - 可查看审计日志
 - 可使用属于自己的个人能力（Notification 已读、Saved View 保存 / 删除）
@@ -85,6 +88,7 @@
 - 创建 / 编辑 Issue
 - 修改状态
 - 修改 assignee
+- 修改 priority
 - 评论
 - 删除评论
 - 添加 / 移除 Project 成员
@@ -131,10 +135,18 @@ Issue
 - description
 - state (OPEN/CLOSED)
 - closeReason (COMPLETED/NOT_PLANNED/DUPLICATE)
-- priority
-- reporter
+- priority (URGENT/HIGH/MEDIUM/LOW)
+- createdById（创建者）
 - assignee
 - project
+
+priority 规则：
+
+- priority 不可为空，仅允许四个合法枚举值
+- 新建 Issue 缺省为 MEDIUM
+- priority 是团队协作排序属性：修改权限为 ADMIN 任意 Issue、MEMBER 所属 Project 内任意 Issue（不要求创建者或负责人）、VIEWER 只读
+- Issue 列表可按 priority 精确筛选
+- Issue 列表可按 priority 业务权重排序（URGENT > HIGH > MEDIUM > LOW，不使用字典序）
 
 Comment
 
@@ -191,12 +203,14 @@ CLOSED → OPEN
 
 Issue
 
-- Member / Admin 可创建（MEMBER 限自己所属 Project）
+- Member / Admin 可创建（MEMBER 限自己所属 Project），创建时可设置 priority（缺省 MEDIUM）
 - 创建者或 Admin 可编辑（title / description）
 - 可指派负责人（assignee 必须是 Project 成员）
 - 状态变更权限：ADMIN 任意 Issue；MEMBER 仅自己负责的 Issue
+- priority 变更权限：ADMIN 任意 Issue；MEMBER 所属 Project 内任意 Issue；VIEWER 只读
 - 状态变更必须合法（OPEN ↔ CLOSED）
-- 可按 project / state / assignee 过滤
+- 可按 project / state / assignee / priority 过滤
+- 可按创建时间或 priority 业务权重排序
 - 批量操作（状态 / 指派）对 ADMIN 开放；MEMBER 逐条校验（状态变更要求为 assignee）；VIEWER 禁止
 
 评论
@@ -217,12 +231,39 @@ Issue
 - 角色变更写入审计日志
 - 不可降级最后一名 ADMIN
 
+通知（Notification）
+
+- 评论 @ 提及产生 MENTION 通知；Issue 指派变更产生 ASSIGNEE_CHANGED 通知
+- 用户可查看自己的通知列表与未读数量
+- 支持单条已读、批量已读、全部标记已读
+- 用户只能操作自己的通知
+- MENTION 通知可跳转到对应 Issue 的评论锚点；目标无权限 / 不存在时按 Issue 详情统一状态兜底
+
+预设视图（Preset View）
+
+- 提供固定预设视图：My Issues（指派给自己的）、Open Issues、Closed Issues
+- 全角色可用（数据仍受 Project 访问边界限制）
+
+自定义视图（Saved View）
+
+- 用户可将当前筛选 / 排序条件（含 priority 筛选与排序）保存为命名的个人视图
+- 用户只能查看 / 使用 / 删除自己的 Saved View
+- 使用视图查询时 Issue 权限边界仍然生效
+
+Dashboard 统计
+
+- 展示 Issue 总数、Open / Closed 数量、closeReason 分布
+- 支持按可访问 Project 切换统计范围
+- 统计卡片可跳转到带对应筛选的 Issue 列表
+- 全角色只读可用
+
 审计  
 必须记录：
 
 - 创建 Issue
 - 状态变更
 - 指派变更
+- priority 变更
 - 标题或描述修改
 - 删除评论
 - 项目归档

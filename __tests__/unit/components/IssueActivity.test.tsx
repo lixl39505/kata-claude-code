@@ -135,7 +135,7 @@ describe('IssueActivity', () => {
     expect(await screen.findByTestId('activity-log-1')).toHaveTextContent('SOMETHING_NEW');
   });
 
-  it('shows the displayName when known and degrades to the raw actorId when not', async () => {
+  it('shows the member name when known and degrades to the raw actorId when not', async () => {
     fetchMock.mockImplementation(
       mockApi({
         logs: auditResult([makeLog({ id: 'log-a', actorId: 'user-2' }), makeLog({ id: 'log-b', actorId: 'user-gone' })]),

@@ -22,7 +22,7 @@ import {
 } from './permissions';
 import { createAssigneeChangedNotification } from './notification';
 import { NotFoundError, InvalidStateTransitionError, InternalError, ForbiddenError, ConflictError } from '@/lib/errors';
-import type { CreateIssueInput, IssueState, CloseReason, UpdateIssueStateInput, UpdateIssueAssigneeInput, UpdateIssueInput, IssueFiltersInput, BatchUpdateIssuesInput, PresetViewKey, PresetViewParamsInput, PresetViewDefinition, CloseReasonStatsInput, CloseReasonStatsResult, DashboardStatsInput, DashboardStatsResult } from '@/lib/validators/issue';
+import type { CreateIssueInput, IssueState, CloseReason, UpdateIssueStateInput, UpdateIssueAssigneeInput, UpdateIssuePriorityInput, UpdateIssueInput, IssueFiltersInput, BatchUpdateIssuesInput, PresetViewKey, PresetViewParamsInput, PresetViewDefinition, CloseReasonStatsInput, CloseReasonStatsResult, DashboardStatsInput, DashboardStatsResult } from '@/lib/validators/issue';
 import { PRESET_VIEWS } from '@/lib/validators/issue';
 import { logInfo, getRequestId } from '@/lib/logger';
 
@@ -33,6 +33,7 @@ export interface Issue {
   description: string | null;
   status: string;
   closeReason: string | null;
+  priority: string;
   createdById: string;
   assigneeId: string | null;
   createdAt: string;
@@ -62,12 +63,13 @@ export async function createIssueInProject(
 
   // Use transaction to ensure atomicity of issue creation and audit logging
   const issue = executeInTransactionAsync(db, (txnDb) => {
-    // Create issue with fixed status
+    // Create issue with fixed status; priority defaults to MEDIUM when absent
     const issue = createIssueDb(txnDb, {
       projectId,
       title: data.title,
       description: data.description ?? null,
       status: 'OPEN',
+      priority: data.priority ?? 'MEDIUM',
       createdById: user.id,
     });
 
@@ -393,6 +395,83 @@ export async function updateIssueAssignee(
 }
 
 /**
+ * Update the issue priority with optimistic locking.
+ *
+ * Priority is a team-coordination attribute, not personal content: ADMIN may
+ * change any accessible issue, MEMBER any issue inside a project they belong
+ * to (no creator or assignee requirement — unlike title / description edits),
+ * VIEWER is read-only.
+ */
+export async function updateIssuePriority(
+  projectId: string,
+  issueId: string,
+  data: UpdateIssuePriorityInput
+): Promise<Issue> {
+  const db = getDb();
+  const user = await requireAuthenticatedUser();
+
+  // VIEWER is read-only
+  requireWriteAccess(user);
+
+  // Verify project exists
+  const project = findProjectById(db, projectId);
+  if (!project) {
+    throw new NotFoundError('Project');
+  }
+
+  // ADMIN accesses every project; MEMBER / VIEWER must be project members
+  requireProjectAccess(user, projectId);
+
+  // Find current issue
+  const currentIssue = findIssueById(db, issueId);
+  if (!currentIssue) {
+    throw new NotFoundError('Issue');
+  }
+
+  // Verify issue belongs to the specified project
+  if (currentIssue.projectId !== projectId) {
+    throw new NotFoundError('Issue');
+  }
+
+  // Use transaction to ensure atomicity of update and audit logging
+  try {
+    return executeInTransactionAsync(db, (txnDb) => {
+      // Update priority with optimistic locking
+      const updatedIssue = updateIssueDb(txnDb, issueId, {
+        priority: data.priority,
+      }, data.expectedUpdatedAt);
+
+      if (!updatedIssue) {
+        throw new InternalError('Failed to update issue priority');
+      }
+
+      // Only a real change produces a change event (idempotent semantics)
+      if (data.priority !== currentIssue.priority) {
+        createIssueAuditLog(txnDb, {
+          issueId: issueId,
+          projectId: projectId,
+          actorId: user.id,
+          action: 'ISSUE_PRIORITY_CHANGED',
+          fromPriority: currentIssue.priority,
+          toPriority: data.priority,
+        });
+      }
+
+      return updatedIssue;
+    });
+  } catch (error) {
+    // Handle optimistic locking conflict
+    if (error instanceof Error && 'code' in error && error.code === 'CONFLICT') {
+      const conflictError = error as Error & { code: string; currentIssue?: Issue };
+      throw new ConflictError('Issue has been modified by another user. Please refresh and try again.', {
+        currentIssue: conflictError.currentIssue,
+      });
+    }
+    throw error;
+  }
+}
+
+/**
  * Update issue fields (title, description) with optimistic locking
  */
 export async function updateIssue(
@@ -529,7 +608,7 @@ export async function listIssuesWithFilters(
   }
 
   // Build filters with project permission constraint
-  const dbFilters: { projectId?: string; status?: string; assigneeId?: string; projectIds?: string[] } = {};
+  const dbFilters: { projectId?: string; status?: string; priority?: string; assigneeId?: string; projectIds?: string[] } = {};
 
   if (filters.projectId) {
     // If projectId filter is provided, verify the user can access that project
@@ -553,6 +632,10 @@ export async function listIssuesWithFilters(
 
   if (filters.state) {
     dbFilters.status = filters.state;
+  }
+
+  if (filters.priority) {
+    dbFilters.priority = filters.priority;
   }
 
   if (filters.assigneeId) {

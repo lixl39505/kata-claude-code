@@ -65,6 +65,7 @@ function makeIssue(overrides: Record<string, unknown> = {}) {
     description: 'Something is broken',
     status: 'OPEN',
     closeReason: null,
+    priority: 'MEDIUM',
     createdById: 'user-1',
     assigneeId: 'user-1',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -148,6 +149,8 @@ interface ApiOverrides {
   newCommentStatus?: number;
   editResponse?: unknown;
   editStatus?: number;
+  priorityResponse?: unknown;
+  priorityStatus?: number;
   deleteCommentStatus?: number;
 }
 
@@ -184,6 +187,11 @@ function mockApi(o: ApiOverrides = {}) {
     if (path === '/api/issues/issue-1' && init?.method === 'PATCH') {
       return Promise.resolve(
         jsonResponse(o.editResponse ?? makeIssue(), o.editStatus ?? 200)
+      );
+    }
+    if (path === '/api/issues/issue-1/priority' && init?.method === 'PATCH') {
+      return Promise.resolve(
+        jsonResponse(o.priorityResponse ?? makeIssue(), o.priorityStatus ?? 200)
       );
     }
     if (path === '/api/projects/project-1/issues/issue-1/comments') {
@@ -371,6 +379,65 @@ describe('IssueDetail', () => {
     expect(options.map((o) => o.textContent)).toEqual(['Unassigned', 'Alice', 'Bob']);
   });
 
+  it('changes the priority with the version token and applies the response', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(
+      mockApi({
+        priorityResponse: makeIssue({ priority: 'URGENT', updatedAt: '2026-01-04T00:00:00.000Z' }),
+      })
+    );
+
+    renderDetail();
+    await screen.findByText('First issue');
+
+    const options = Array.from(
+      screen.getByTestId('priority-select').querySelectorAll('option')
+    );
+    expect(options.map((o) => o.textContent)).toEqual(['Urgent', 'High', 'Medium', 'Low']);
+
+    await user.selectOptions(screen.getByTestId('priority-select'), 'URGENT');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('priority-select')).toHaveValue('URGENT');
+    });
+    const priorityCall = findPatchCall('/api/issues/issue-1/priority');
+    expect(priorityCall).toBeDefined();
+    expect(JSON.parse(String(priorityCall![1].body))).toEqual({
+      priority: 'URGENT',
+      expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+    });
+  });
+
+  it('shows the shared conflict banner when the priority update conflicts', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(
+      mockApi({
+        priorityStatus: 409,
+        priorityResponse: { code: 'CONFLICT', message: 'Stale update' },
+      })
+    );
+
+    renderDetail();
+    await screen.findByText('First issue');
+
+    await user.selectOptions(screen.getByTestId('priority-select'), 'HIGH');
+
+    expect(await screen.findByTestId('conflict-banner')).toBeInTheDocument();
+    // The stale local value stays visible until reload — no fake success
+    expect(screen.getByTestId('priority-select')).toHaveValue('MEDIUM');
+  });
+
+  it('keeps the priority read-only for viewers', async () => {
+    mockAuthRole = 'VIEWER';
+    fetchMock.mockImplementation(mockApi());
+
+    renderDetail();
+    await screen.findByText('First issue');
+
+    expect(screen.queryByTestId('priority-select')).toBeNull();
+    expect(screen.getByTestId('issue-priority-label')).toHaveTextContent('Medium');
+  });
+
   it('shows a conflict banner with reload when the update conflicts', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(
@@ -474,6 +541,7 @@ describe('IssueDetail', () => {
     expect(screen.queryByTestId('reopen-issue-button')).toBeNull();
     expect(screen.queryByTestId('close-reason-form')).toBeNull();
     expect(screen.queryByTestId('assignee-select')).toBeNull();
+    expect(screen.queryByTestId('priority-select')).toBeNull();
     expect(screen.queryByTestId('comment-form')).toBeNull();
     expect(screen.queryByTestId('submit-comment')).toBeNull();
     expect(screen.queryByTestId('edit-issue-button')).toBeNull();

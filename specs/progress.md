@@ -51,10 +51,11 @@
 - closeReason 枚举收敛确认（合法值固定 COMPLETED / NOT_PLANNED / DUPLICATE; 历史 OTHER 数据经 migration 010 迁移为 NOT_PLANNED; Zod / TypeScript / API / UI / 测试全部无 OTHER）
 - Issue 剩余核心 UI 功能闭环（title / description 详情页内联编辑 IssueEditForm・权限入口 ADMIN 任意 / MEMBER 创建者 / VIEWER 无・乐观锁与 CONFLICT 共享 banner 重载重试・校验错误保留输入; 评论删除 UI・ConfirmDialog 确认・权限入口 ADMIN 任意 / MEMBER 自己的 / VIEWER 无・失败评论保留; PATCH /api/issues/:id 响应修正为返回完整 Issue）
 - Issue 批量操作乐观锁对齐（task-042-batch-optimistic-locking, 关闭 Task 041 审计 F-003 HIGH）: 批量请求改为 `issues: [{ id, expectedUpdatedAt }]` 逐目标携带版本, Validator 强制版本字段与 id 去重并拒绝旧 issueIds 形状; Service 在同一事务内逐条真实版本校验, 任一 CONFLICT 整体 rollback（含 AuditLog 等同事务副作用）, ADMIN 不绕过; DB 层 UPDATE 语句携带 updated_at 版本条件（原子保护）; 修复批量事务 Promise 未 await 导致失败仍返回 success 的缺陷; 前端提交列表所见版本, CONFLICT 显示统一 conflict 反馈并提供 reload（清空旧 selection）
+- Issue priority 全链路与需求定义收敛（task-043-issue-priority-and-requirements-alignment, 关闭 Task 041 审计 F-001 MEDIUM / F-002・F-004・F-005・F-008 LOW）: migration 012（issues.priority NOT NULL 默认 MEDIUM・历史数据回填・审计表重建增加 from_priority/to_priority + ISSUE_PRIORITY_CHANGED）; issuePrioritySchema 唯一枚举来源; 创建可设置 priority（缺省 MEDIUM）; PATCH /api/issues/:id/priority（ADMIN 任意 / MEMBER 所属 Project / VIEWER 拒绝, 乐观锁, 真实变化才写审计）; 列表 priority 筛选 + 业务权重排序（CASE 权重 + updatedAt DESC 次级稳定排序, 非字典序）; 前端创建下拉 / 详情就地修改（CONFLICT 共享 banner）/ 列表 Badge・筛选・排序 URL 同步 / Saved View 保存恢复 priority 状态; requirements 正式定义 priority・reporter 收敛为 createdById・补 Notification / Preset View / Saved View / Dashboard 功能章节・Scope 措辞对齐; 清理测试 displayName 残留
 
 ## 当前任务
 
-- Issue 批量操作乐观锁对齐（task-042-batch-optimistic-locking）- 已完成
+- Issue priority 全链路与需求定义收敛（task-043-issue-priority-and-requirements-alignment）- 已完成
 
 ## 近期待办候选
 
@@ -77,6 +78,7 @@
 - 是否需要权限模型（RBAC 或简化版）✅ 用户级 RBAC（ADMIN / MEMBER / VIEWER）已正式实现
 - 是否需要通知系统 ✅ 已实现（mention / assignee 变更 / 未读计数 / 批量已读）
 - 批量操作绕过乐观锁的并发覆盖风险（Task 041 审计 F-003, HIGH）✅ Task 042 已关闭（每目标 expectedUpdatedAt + 事务内逐条校验 + 任一冲突整体 rollback）
+- Task 041 审计 Findings 状态：F-001（priority 声明未实现）✅ Task 043 关闭; F-002（reporter/createdById 命名漂移）✅ Task 043 关闭; F-003 ✅ Task 042 关闭; F-004（Preset View 未入 Requirements）✅ Task 043 关闭; F-005（Notification/SavedView/Dashboard 定义不足）✅ Task 043 关闭; F-008（测试 displayName 残留）✅ Task 043 关闭; F-006（注册无 UI）/ F-007（部分薄路由无 handler 测试）保留为非阻塞观察项
 
 ## 完成判断（MVP）
 
@@ -101,3 +103,4 @@
 - ADMIN 可以通过 UI 管理用户角色 ✅
 - 用户可以通过 UI 编辑 Issue 的 title / description（含乐观锁冲突处理）✅
 - ADMIN / 评论作者可以通过 UI 删除评论 ✅
+- 用户可以创建时设置 Issue priority、在详情页修改 priority（ADMIN 任意 / MEMBER 所属 Project / VIEWER 只读）、在列表按 priority 筛选与排序 ✅

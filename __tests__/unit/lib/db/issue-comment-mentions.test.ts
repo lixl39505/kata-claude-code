@@ -45,6 +45,7 @@ function createTestDb(): Database.Database {
       description TEXT,
       status TEXT NOT NULL,
       close_reason TEXT,
+      priority TEXT NOT NULL DEFAULT 'MEDIUM',
       created_by_id TEXT NOT NULL,
       assignee_id TEXT,
       created_at TEXT NOT NULL,
@@ -350,8 +351,8 @@ describe('Issue Comment Mentions DB Layer', () => {
       const mentions = findMentionsByCommentId(db, comment1.id);
 
       expect(mentions).toHaveLength(2);
-      const displayNames = mentions.map(m => m.name).sort();
-      expect(displayNames).toEqual(['User Three', 'User Two']);
+      const names = mentions.map(m => m.name).sort();
+      expect(names).toEqual(['User Three', 'User Two']);
     });
 
     it('should order mentions by created_at', () => {

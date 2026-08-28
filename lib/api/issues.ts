@@ -15,6 +15,15 @@ import { apiFetch } from './client';
 
 export type IssueState = 'OPEN' | 'CLOSED';
 export type CloseReason = 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE';
+export type IssuePriority = 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+/** Display labels for the four priority levels (DB stores the uppercase key). */
+export const ISSUE_PRIORITY_LABELS: Record<IssuePriority, string> = {
+  URGENT: 'Urgent',
+  HIGH: 'High',
+  MEDIUM: 'Medium',
+  LOW: 'Low',
+};
 
 export interface Issue {
   id: string;
@@ -23,6 +32,7 @@ export interface Issue {
   description: string | null;
   status: IssueState;
   closeReason: CloseReason | null;
+  priority: IssuePriority;
   createdById: string;
   assigneeId: string | null;
   createdAt: string;
@@ -59,21 +69,29 @@ export interface CommentWithMentions {
 export interface IssueFilters {
   projectId?: string;
   state?: IssueState;
+  priority?: IssuePriority;
   assigneeId?: string;
   limit?: number;
   offset?: number;
-  sortBy?: 'createdAt';
+  sortBy?: 'createdAt' | 'priority';
   order?: 'asc' | 'desc';
 }
 
 export interface CreateIssueInput {
   title: string;
   description?: string;
+  /** Defaults to MEDIUM on the backend when omitted. */
+  priority?: IssuePriority;
 }
 
 export interface UpdateIssueStateInput {
   state: IssueState;
   closeReason?: CloseReason;
+  expectedUpdatedAt: string;
+}
+
+export interface UpdateIssuePriorityInput {
+  priority: IssuePriority;
   expectedUpdatedAt: string;
 }
 
@@ -142,6 +160,7 @@ function issueFiltersToQuery(filters: IssueFilters): string {
   const params = new URLSearchParams();
   if (filters.projectId) params.set('projectId', filters.projectId);
   if (filters.state) params.set('state', filters.state);
+  if (filters.priority) params.set('priority', filters.priority);
   if (filters.assigneeId) params.set('assigneeId', filters.assigneeId);
   params.set('limit', String(filters.limit ?? PAGE_SIZE));
   params.set('offset', String(filters.offset ?? 0));
@@ -160,8 +179,26 @@ export function fetchIssues(filters: IssueFilters = {}): Promise<IssueListResult
 }
 
 /**
- * Create an issue in a project. The backend only accepts title / description;
- * assignment happens afterwards from the issue detail page.
+ * Change the issue priority (URGENT / HIGH / MEDIUM / LOW). ADMIN may change
+ * any accessible issue, MEMBER any issue in a project they belong to, VIEWER
+ * is rejected. Requires expectedUpdatedAt (optimistic locking).
+ *
+ * @throws {ApiClientError} CONFLICT when the issue changed concurrently,
+ * FORBIDDEN when the caller may not change the priority
+ */
+export function updateIssuePriority(
+  issueId: string,
+  input: UpdateIssuePriorityInput
+): Promise<Issue> {
+  return apiFetch<Issue>(`/api/issues/${issueId}/priority`, {
+    method: 'PATCH',
+    body: input,
+  });
+}
+
+/**
+ * Create an issue in a project. The backend only accepts title / description /
+ * priority; assignment happens afterwards from the issue detail page.
  *
  * @throws {ApiClientError} VALIDATION_ERROR on invalid input, FORBIDDEN when not a project member
  */
@@ -431,8 +468,9 @@ export function fetchPresetViewResults(
 export interface SavedViewFilters {
   projectId?: string;
   state?: IssueState;
+  priority?: IssuePriority;
   assigneeId?: string;
-  sortBy?: 'createdAt';
+  sortBy?: 'createdAt' | 'priority';
   order?: 'asc' | 'desc';
 }
 

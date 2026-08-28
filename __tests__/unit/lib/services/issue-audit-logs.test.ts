@@ -47,6 +47,8 @@ describe('Issue Audit Logs Service', () => {
       toAssigneeId: null,
       fromRole: null,
       toRole: null,
+    fromPriority: null,
+    toPriority: null,
       createdAt: '2024-01-01T00:00:00.000Z',
     },
     {
@@ -61,6 +63,8 @@ describe('Issue Audit Logs Service', () => {
       toAssigneeId: null,
       fromRole: null,
       toRole: null,
+    fromPriority: null,
+    toPriority: null,
       createdAt: '2024-01-02T00:00:00.000Z',
     },
   ];

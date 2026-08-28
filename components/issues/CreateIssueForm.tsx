@@ -2,15 +2,16 @@
 
 /**
  * Create issue form backed by POST /api/projects/:projectId/issues.
- * The create contract only carries title / description; assignment and other
- * fields are managed from the issue detail page after creation.
+ * The create contract carries title / description / priority; assignment and
+ * other fields are managed from the issue detail page after creation.
  */
 
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createIssue, createIssueFormSchema } from '@/lib/api/issues';
+import { createIssue, createIssueFormSchema, ISSUE_PRIORITY_LABELS } from '@/lib/api/issues';
+import type { IssuePriority } from '@/lib/api/issues';
 import { fetchProjects } from '@/lib/api/projects';
 import type { Project } from '@/lib/api/projects';
 import { useAuth } from '@/components/auth/AuthProvider';
@@ -21,6 +22,10 @@ import { friendlyApiError } from '@/lib/ui/errors';
 
 const DEFAULT_ERROR = 'Failed to create the issue. Please try again.';
 
+const PRIORITY_OPTIONS = (Object.keys(ISSUE_PRIORITY_LABELS) as IssuePriority[]).map(
+  (value) => ({ value, label: ISSUE_PRIORITY_LABELS[value] })
+);
+
 type FieldErrors = Partial<Record<'projectId' | 'title' | 'description', string>>;
 
 export function CreateIssueForm({ initialProjectId }: { initialProjectId?: string }) {
@@ -30,6 +35,7 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [priority, setPriority] = useState<IssuePriority>('MEDIUM');
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -86,6 +92,7 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
       const issue = await createIssue(projectId, {
         title: parsed.data.title,
         description: parsed.data.description,
+        priority,
       });
       router.push(`/issues/${issue.id}?projectId=${issue.projectId}`);
     } catch (error) {
@@ -174,6 +181,20 @@ export function CreateIssueForm({ initialProjectId }: { initialProjectId?: strin
           error={fieldErrors.description}
           placeholder="Add more context (optional)"
         />
+
+        <FormSelect
+          id="priority"
+          label="Priority"
+          value={priority}
+          onChange={(e) => setPriority(e.target.value as IssuePriority)}
+          disabled={submitting}
+        >
+          {PRIORITY_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </FormSelect>
 
         <FormError error={formError} testId="form-error" />
 

@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 export type IssueState = 'OPEN' | 'CLOSED';
 export type CloseReason = 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE';
+export type IssuePriority = 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+/**
+ * Single source of truth for the issue priority enum. Reused by the create,
+ * update, list-filter and sort validators — never duplicated.
+ */
+export const issuePrioritySchema = z.enum(['URGENT', 'HIGH', 'MEDIUM', 'LOW']);
 
 export const createIssueSchema = z.object({
   title: z
@@ -16,6 +23,7 @@ export const createIssueSchema = z.object({
     .transform((val) => (val === '' ? null : val))
     .nullable()
     .optional(),
+  priority: issuePrioritySchema.optional(),
 });
 
 export type CreateIssueInput = z.infer<typeof createIssueSchema>;
@@ -59,6 +67,13 @@ export const updateIssueAssigneeSchema = z.object({
 
 export type UpdateIssueAssigneeInput = z.infer<typeof updateIssueAssigneeSchema>;
 
+export const updateIssuePrioritySchema = z.object({
+  priority: issuePrioritySchema,
+  expectedUpdatedAt: z.string().min(1, 'expectedUpdatedAt is required'),
+});
+
+export type UpdateIssuePriorityInput = z.infer<typeof updateIssuePrioritySchema>;
+
 export const updateIssueSchema = z
   .object({
     title: z
@@ -89,10 +104,11 @@ export type UpdateIssueInput = z.infer<typeof updateIssueSchema>;
 export const issueFiltersSchema = z.object({
   projectId: z.string().uuid('Invalid project ID').optional(),
   state: z.enum(['OPEN', 'CLOSED']).optional(),
+  priority: issuePrioritySchema.optional(),
   assigneeId: z.string().uuid('Invalid assignee ID').optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
-  sortBy: z.enum(['createdAt']).default('createdAt'),
+  sortBy: z.enum(['createdAt', 'priority']).default('createdAt'),
   order: z.enum(['asc', 'desc']).default('desc'),
 });
 

@@ -119,6 +119,7 @@ describe('Issue Service', () => {
     description: 'Users cannot login',
     status: 'OPEN',
     closeReason: null,
+    priority: 'MEDIUM',
     createdById: 'user-123',
     assigneeId: 'user-123',
     createdAt: '2024-01-01T00:00:00.000Z',
@@ -163,7 +164,8 @@ describe('Issue Service', () => {
         title: 'Fix login bug',
         description: 'Users cannot login',
         status: 'OPEN',
-        createdById: 'user-123',
+        priority: 'MEDIUM',
+    createdById: 'user-123',
       });
       expect(result).toEqual(mockIssue);
     });
@@ -237,7 +239,8 @@ describe('Issue Service', () => {
         title: 'Fix login bug',
         description: null,
         status: 'OPEN',
-        createdById: 'user-123',
+        priority: 'MEDIUM',
+    createdById: 'user-123',
       });
       expect(result.description).toBeNull();
     });
@@ -722,6 +725,8 @@ describe('Issue Service', () => {
         toAssigneeId: null,
         fromRole: null,
         toRole: null,
+      fromPriority: null,
+      toPriority: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -760,6 +765,8 @@ describe('Issue Service', () => {
         toAssigneeId: null,
         fromRole: null,
         toRole: null,
+      fromPriority: null,
+      toPriority: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -810,6 +817,8 @@ describe('Issue Service', () => {
         toAssigneeId: null,
         fromRole: null,
         toRole: null,
+      fromPriority: null,
+      toPriority: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -863,6 +872,8 @@ describe('Issue Service', () => {
         toAssigneeId: null,
         fromRole: null,
         toRole: null,
+      fromPriority: null,
+      toPriority: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -1122,6 +1133,8 @@ describe('Issue Service', () => {
         toAssigneeId: 'user-456',
         fromRole: null,
         toRole: null,
+      fromPriority: null,
+      toPriority: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -1174,6 +1187,8 @@ describe('Issue Service', () => {
         toAssigneeId: null,
         fromRole: null,
         toRole: null,
+      fromPriority: null,
+      toPriority: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -1707,7 +1722,8 @@ describe('Issue Service', () => {
     });
 
     it('should reject a MEMBER editing an issue created by someone else', async () => {
-      const foreignIssue = { ...mockIssue, createdById: 'user-456' };
+      const foreignIssue = { ...mockIssue, priority: 'MEDIUM',
+    createdById: 'user-456' };
 
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
       mockFindIssueById.mockReturnValue(foreignIssue);
@@ -1722,7 +1738,8 @@ describe('Issue Service', () => {
     });
 
     it('should let an ADMIN edit an issue created by anyone', async () => {
-      const foreignIssue = { ...mockIssue, createdById: 'user-456' };
+      const foreignIssue = { ...mockIssue, priority: 'MEDIUM',
+    createdById: 'user-456' };
 
       mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindIssueById.mockReturnValue(foreignIssue);

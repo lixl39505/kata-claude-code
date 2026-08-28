@@ -94,6 +94,7 @@ describe('Issue Optimistic Locking', () => {
     description: 'Users cannot login',
     status: 'OPEN',
     closeReason: null,
+    priority: 'MEDIUM',
     createdById: 'user-123',
     assigneeId: null,
     createdAt: '2024-01-01T00:00:00.000Z',

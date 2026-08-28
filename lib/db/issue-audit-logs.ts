@@ -11,7 +11,8 @@ export type AuditLogAction =
   | 'PROJECT_MEMBER_REMOVED'
   | 'ISSUE_COMMENT_DELETED'
   | 'PROJECT_ARCHIVED'
-  | 'USER_ROLE_CHANGED';
+  | 'USER_ROLE_CHANGED'
+  | 'ISSUE_PRIORITY_CHANGED';
 
 export interface IssueAuditLog {
   id: string;
@@ -25,6 +26,8 @@ export interface IssueAuditLog {
   toAssigneeId: string | null;
   fromRole: string | null;
   toRole: string | null;
+  fromPriority: string | null;
+  toPriority: string | null;
   createdAt: string;
 }
 
@@ -39,6 +42,8 @@ export interface IssueAuditLogData {
   toAssigneeId?: string | null;
   fromRole?: string | null;
   toRole?: string | null;
+  fromPriority?: string | null;
+  toPriority?: string | null;
 }
 
 /**
@@ -56,11 +61,11 @@ export function createIssueAuditLog(
   const createdAt = new Date().toISOString();
 
   const stmt = db.prepare(`
-    INSERT INTO issue_audit_logs (id, issue_id, project_id, actor_id, action, from_status, to_status, from_assignee_id, to_assignee_id, from_role, to_role, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO issue_audit_logs (id, issue_id, project_id, actor_id, action, from_status, to_status, from_assignee_id, to_assignee_id, from_role, to_role, from_priority, to_priority, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  stmt.run(id, data.issueId ?? null, data.projectId ?? null, data.actorId, data.action, data.fromStatus ?? null, data.toStatus ?? null, data.fromAssigneeId ?? null, data.toAssigneeId ?? null, data.fromRole ?? null, data.toRole ?? null, createdAt);
+  stmt.run(id, data.issueId ?? null, data.projectId ?? null, data.actorId, data.action, data.fromStatus ?? null, data.toStatus ?? null, data.fromAssigneeId ?? null, data.toAssigneeId ?? null, data.fromRole ?? null, data.toRole ?? null, data.fromPriority ?? null, data.toPriority ?? null, createdAt);
 
   return {
     id,
@@ -74,6 +79,8 @@ export function createIssueAuditLog(
     toAssigneeId: data.toAssigneeId ?? null,
     fromRole: data.fromRole ?? null,
     toRole: data.toRole ?? null,
+    fromPriority: data.fromPriority ?? null,
+    toPriority: data.toPriority ?? null,
     createdAt,
   };
 }
@@ -93,7 +100,8 @@ export function findAuditLogsByIssueId(
     SELECT id, issue_id as issueId, project_id as projectId, actor_id as actorId,
            action, from_status as fromStatus, to_status as toStatus,
            from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
-           from_role as fromRole, to_role as toRole, created_at as createdAt
+           from_role as fromRole, to_role as toRole,
+           from_priority as fromPriority, to_priority as toPriority, created_at as createdAt
     FROM issue_audit_logs
     WHERE issue_id = ?
     ORDER BY created_at DESC
@@ -121,7 +129,8 @@ export function findAuditLogsByIssueIdPaginated(
     SELECT id, issue_id as issueId, project_id as projectId, actor_id as actorId,
            action, from_status as fromStatus, to_status as toStatus,
            from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
-           from_role as fromRole, to_role as toRole, created_at as createdAt
+           from_role as fromRole, to_role as toRole,
+           from_priority as fromPriority, to_priority as toPriority, created_at as createdAt
     FROM issue_audit_logs
     WHERE issue_id = ?
     ORDER BY created_at DESC
@@ -167,7 +176,8 @@ export function findAuditLogsByProjectId(
     SELECT id, issue_id as issueId, project_id as projectId, actor_id as actorId,
            action, from_status as fromStatus, to_status as toStatus,
            from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
-           from_role as fromRole, to_role as toRole, created_at as createdAt
+           from_role as fromRole, to_role as toRole,
+           from_priority as fromPriority, to_priority as toPriority, created_at as createdAt
     FROM issue_audit_logs
     WHERE project_id = ?
     ORDER BY created_at DESC

@@ -54,6 +54,10 @@ describe('Database Index Optimization', () => {
     for (const migrationFile of [
       '008_add_project_archived.sql',
       '009_add_user_role.sql',
+      // 012 rebuilds the audit table and assumes 011's column shape
+      // (migrations always run in version order — no skipping)
+      '011_extend_audit_logs_for_role_change.sql',
+      '012_add_issue_priority.sql',
     ]) {
       const migrationPath = path.join(
         process.cwd(),

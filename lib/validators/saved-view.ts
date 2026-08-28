@@ -15,8 +15,9 @@ export const createSavedViewSchema = z.object({
   filters: z.object({
     projectId: z.string().uuid('Invalid project ID').optional(),
     state: z.enum(['OPEN', 'CLOSED']).optional(),
+    priority: z.enum(['URGENT', 'HIGH', 'MEDIUM', 'LOW']).optional(),
     assigneeId: z.string().uuid('Invalid assignee ID').optional(),
-    sortBy: z.enum(['createdAt']).optional(),
+    sortBy: z.enum(['createdAt', 'priority']).optional(),
     order: z.enum(['asc', 'desc']).optional(),
   }),
 });

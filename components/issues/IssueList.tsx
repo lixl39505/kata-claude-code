@@ -24,10 +24,12 @@ import {
   fetchPresetViewResults,
   fetchSavedViewIssues,
   fetchSavedViews,
+  ISSUE_PRIORITY_LABELS,
   PAGE_SIZE,
 } from '@/lib/api/issues';
 import type {
   Issue,
+  IssuePriority,
   IssueState,
   PresetViewKey,
   SavedViewFilters,
@@ -40,6 +42,7 @@ import { canWriteInProject } from '@/lib/ui/permissions';
 
 type LoadStatus = 'loading' | 'ready' | 'error';
 type Mode = 'filters' | 'preset' | 'saved';
+type SortKey = 'newest' | 'oldest' | 'priority-high' | 'priority-low';
 
 const STATE_OPTIONS: Array<{ value: '' | IssueState; label: string }> = [
   { value: '', label: 'All states' },
@@ -47,9 +50,24 @@ const STATE_OPTIONS: Array<{ value: '' | IssueState; label: string }> = [
   { value: 'CLOSED', label: 'Closed' },
 ];
 
-const ORDER_OPTIONS: Array<{ value: 'desc' | 'asc'; label: string }> = [
-  { value: 'desc', label: 'Newest first' },
-  { value: 'asc', label: 'Oldest first' },
+const PRIORITY_FILTER_OPTIONS: Array<{ value: '' | IssuePriority; label: string }> = [
+  { value: '', label: 'All priorities' },
+  ...(Object.keys(ISSUE_PRIORITY_LABELS) as IssuePriority[]).map((value) => ({
+    value,
+    label: ISSUE_PRIORITY_LABELS[value],
+  })),
+];
+
+const SORT_OPTIONS: Array<{
+  value: SortKey;
+  label: string;
+  sortBy: 'createdAt' | 'priority';
+  order: 'desc' | 'asc';
+}> = [
+  { value: 'newest', label: 'Newest first', sortBy: 'createdAt', order: 'desc' },
+  { value: 'oldest', label: 'Oldest first', sortBy: 'createdAt', order: 'asc' },
+  { value: 'priority-high', label: 'Highest priority', sortBy: 'priority', order: 'desc' },
+  { value: 'priority-low', label: 'Lowest priority', sortBy: 'priority', order: 'asc' },
 ];
 
 function toOffsetParam(value: string | null): number {
@@ -70,7 +88,9 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
   // ----- query-derived state (single source of truth) -----
   const projectId = fixedProjectId ?? searchParams.get('projectId') ?? undefined;
   const state = (searchParams.get('state') as IssueState | null) ?? undefined;
+  const priority = (searchParams.get('priority') as IssuePriority | null) ?? undefined;
   const assigneeId = searchParams.get('assigneeId') ?? undefined;
+  const sortBy = searchParams.get('sortBy') === 'priority' ? 'priority' : 'createdAt';
   const order = toOrderParam(searchParams.get('order'));
   const offset = toOffsetParam(searchParams.get('offset'));
 
@@ -102,22 +122,34 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const updateQuery = useCallback(
-    (patch: { state?: string; assigneeId?: string; order?: string; offset?: number }) => {
+    (patch: {
+      state?: string;
+      assigneeId?: string;
+      priority?: string;
+      sortKey?: SortKey;
+      offset?: number;
+    }) => {
       const params = new URLSearchParams();
       if (!fixedProjectId && projectId) params.set('projectId', projectId);
       const nextState = patch.state !== undefined ? patch.state : (state ?? '');
       const nextAssignee =
         patch.assigneeId !== undefined ? patch.assigneeId : (assigneeId ?? '');
-      const nextOrder = patch.order !== undefined ? patch.order : order;
+      const nextPriority = patch.priority !== undefined ? patch.priority : (priority ?? '');
+      const nextSort =
+        patch.sortKey !== undefined
+          ? SORT_OPTIONS.find((o) => o.value === patch.sortKey)!
+          : SORT_OPTIONS.find((o) => o.sortBy === sortBy && o.order === order)!;
       const nextOffset = patch.offset !== undefined ? patch.offset : offset;
       if (nextState) params.set('state', nextState);
       if (nextAssignee) params.set('assigneeId', nextAssignee);
-      if (nextOrder === 'asc') params.set('order', 'asc');
+      if (nextPriority) params.set('priority', nextPriority);
+      if (nextSort.sortBy === 'priority') params.set('sortBy', 'priority');
+      if (nextSort.order === 'asc') params.set('order', 'asc');
       if (nextOffset > 0) params.set('offset', String(nextOffset));
       const query = params.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
     },
-    [router, pathname, fixedProjectId, projectId, state, assigneeId, order, offset]
+    [router, pathname, fixedProjectId, projectId, state, assigneeId, priority, sortBy, order, offset]
   );
 
   const selectPreset = useCallback(
@@ -174,10 +206,11 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
       return fetchIssues({
         projectId,
         state,
+        priority,
         assigneeId,
         limit: PAGE_SIZE,
         offset,
-        sortBy: 'createdAt',
+        sortBy,
         order,
       });
     })();
@@ -199,7 +232,7 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
     return () => {
       cancelled = true;
     };
-  }, [mode, presetKey, savedViewId, projectId, state, assigneeId, order, offset, attempt]);
+  }, [mode, presetKey, savedViewId, projectId, state, priority, assigneeId, sortBy, order, offset, attempt]);
 
   // ----- reference data -----
   useEffect(() => {
@@ -289,17 +322,18 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
   const batchMembers = singleProjectId ? (membersByProject[singleProjectId] ?? []) : [];
 
   const hasActiveFilters = Boolean(
-    projectId || state || assigneeId || order === 'asc'
+    projectId || state || priority || assigneeId || order === 'asc' || sortBy === 'priority'
   );
   const currentFilters: SavedViewFilters = useMemo(
     () => ({
       ...(projectId ? { projectId } : {}),
       ...(state ? { state } : {}),
+      ...(priority ? { priority } : {}),
       ...(assigneeId ? { assigneeId } : {}),
-      sortBy: 'createdAt',
+      sortBy,
       order,
     }),
-    [projectId, state, assigneeId, order]
+    [projectId, state, priority, assigneeId, sortBy, order]
   );
 
   function toggleSelected(id: string) {
@@ -326,6 +360,15 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
 
   const rangeStart = total > 0 ? offset + 1 : 0;
   const rangeEnd = Math.min(offset + PAGE_SIZE, total);
+  // Which of the four sort presets is currently active (URL-driven)
+  const sortKey: SortKey =
+    sortBy === 'priority'
+      ? order === 'asc'
+        ? 'priority-low'
+        : 'priority-high'
+      : order === 'asc'
+        ? 'oldest'
+        : 'newest';
   // In the global list every non-viewer sees the entry (the create page offers
   // the user's projects); inside a project context it requires write access.
   const showCreateEntry = fixedProjectId
@@ -436,14 +479,32 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
           )}
 
           <label className="flex items-center gap-2 text-sm text-gray-700">
+            Priority
+            <select
+              value={priority ?? ''}
+              onChange={(e) => updateQuery({ priority: e.target.value, offset: 0 })}
+              className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+              data-testid="filter-priority"
+            >
+              {PRIORITY_FILTER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex items-center gap-2 text-sm text-gray-700">
             Sort
             <select
-              value={order}
-              onChange={(e) => updateQuery({ order: e.target.value, offset: 0 })}
+              value={sortKey}
+              onChange={(e) =>
+                updateQuery({ sortKey: e.target.value as SortKey, offset: 0 })
+              }
               className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
               data-testid="filter-order"
             >
-              {ORDER_OPTIONS.map((option) => (
+              {SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -562,6 +623,20 @@ export function IssueList({ fixedProjectId }: { fixedProjectId?: string }) {
                       }`}
                     >
                       {issue.status === 'OPEN' ? 'Open' : 'Closed'}
+                    </span>
+                    <span
+                      className={`w-16 shrink-0 rounded px-2 py-0.5 text-center text-xs font-medium ${
+                        issue.priority === 'URGENT'
+                          ? 'bg-red-100 text-red-700'
+                          : issue.priority === 'HIGH'
+                            ? 'bg-orange-100 text-orange-700'
+                            : issue.priority === 'MEDIUM'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-gray-100 text-gray-600'
+                      }`}
+                      data-testid={`issue-priority-${issue.id}`}
+                    >
+                      {ISSUE_PRIORITY_LABELS[issue.priority] ?? issue.priority}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-gray-900">

@@ -92,7 +92,7 @@
     auth.ts            # fetchCurrentUser / loginUser / logoutUser（CurrentUser 含 role）
     notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember（成员 name 字段）
-    issues.ts          # fetchIssues / createIssue / fetchIssue / updateIssue（title・description 编辑）/ updateIssueState / updateIssueAssignee / fetchComments / createComment / deleteComment / batchUpdateIssues（每条目标携带 expectedUpdatedAt）/ fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
+    issues.ts          # fetchIssues（含 priority 筛选 / priority 权重排序）/ createIssue（title・description・priority）/ fetchIssue / updateIssue（title・description 编辑）/ updateIssueState / updateIssueAssignee / updateIssuePriority / fetchComments / createComment / deleteComment / batchUpdateIssues（每条目标携带 expectedUpdatedAt）/ fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
     users.ts           # fetchUsers（{items,total}, 含 role, 不含 passwordHash）/ updateUserRole
 /lib/ui
     format.ts          # formatTime 等共享展示格式化工具（单一实现, 组件不得重复定义）
@@ -112,16 +112,17 @@
 - Issue UI 权限控制：写操作（创建 / 状态 / 指派 / 评论）对 ADMIN 或项目成员 MEMBER 可见, 非成员访问显示统一 Forbidden 状态; assignee 候选仅来自当前 Project 成员
 - Issue 编辑（title / description）UI 约束：详情页内联编辑（Edit 按钮 → IssueEditForm 替换只读标题与描述区, 不新增路由）; 入口权限 ADMIN 任意 Issue、MEMBER 仅自己创建的（canWrite 前置）、VIEWER 无; 初始值来自当前 Issue, 取消丢弃本地修改且不发送请求, 校验错误就地展示并保留输入, 成功后以响应刷新本地 Issue（含最新 updatedAt）; CONFLICT 复用共享 conflict banner, 重载后以新 updatedAt 重试; 编辑不触碰 state / closeReason / assignee
 - 评论删除 UI 约束：删除入口按 ADMIN 任意评论、MEMBER 仅自己的（canWrite 前置）、VIEWER 无; 删除走统一 ConfirmDialog（danger, busy 双按钮禁用, 失败错误显示在对话框内且保持打开）; 成功后就地移除评论（mention 级联清理与审计由后端事务保证）; 不提供评论编辑
-- Issue 状态 / assignee / title・description 编辑均走乐观锁（expectedUpdatedAt）, 前端收到 CONFLICT 时提示数据已被其他操作更新并提供重新加载（共享 conflict banner）, 不得静默覆盖; 编辑与删除失败保留用户现场（表单输入保留 / 评论保留）
+- Issue 状态 / assignee / title・description / priority 编辑均走乐观锁（expectedUpdatedAt）, 前端收到 CONFLICT 时提示数据已被其他操作更新并提供重新加载（共享 conflict banner）, 不得静默覆盖; 编辑与删除失败保留用户现场（表单输入保留 / 评论保留）
+- Issue priority UI 约束：创建表单提供四级 Priority 下拉（默认 Medium, 展示 Urgent/High/Medium/Low, API 发送大写枚举）; 详情页 Details 区块展示 Priority, 可写用户（ADMIN / 项目成员 MEMBER）提供下拉就地修改（submitting 禁用, 成功以响应刷新 priority + updatedAt, CONFLICT 走共享 conflict banner）, VIEWER 只读展示; 列表行以 Badge 展示 priority; 不提供批量修改 priority
 - Issue 详情路由 `/issues/:id` 依赖 `?projectId=` 定位（后端无单 ID 查询接口）; 列表筛选状态保存在 URL query, 刷新后可恢复
 - 评论权限：ADMIN 可评论任意 Issue 并删除任意评论; MEMBER 可评论所属 Project 的 Issue 并删除自己的评论; VIEWER 只读（Service 层按 role + membership 校验）; UI 展示作者 / 时间 / 内容与 @ mentions（mention 使用 name）, 不做富文本
 - 成员管理 UI 仅对 ADMIN 显示（添加 / 移除）; 候选用户来自 GET /api/users（需登录, Service 层剥离 passwordHash, 返回 `{ items, total }` 含 role）; 重复添加 / 未关闭 Issue 阻塞 / 最后 Owner 保护等后端错误必须显式展示, 不得静默失败
 - 动态路由 params 在 Next 16 中为 Promise, 所有 route handler 必须使用 `params: Promise<...>` + await（旧式同步解构会得到 undefined 并导致 404）
 - 未读数同步策略：不引入全局状态框架, 使用窗口事件（components/notifications/unread-sync.ts）——已读操作成功后派发, UnreadCountBadge 监听并重新拉取后端真实 count; 失败不派发, 计数不会错误减少
 - 通知跳转约定：MENTION 通知跳转 `/issues/:issueId?projectId=…#comment-<commentId>`, IssueDetail 评论节点携带 `id="comment-<id>"` 锚点并滚动高亮; 目标资源无权限/不存在由 IssueDetail 统一 Forbidden / Not Found 状态兜底, 通知不绕过权限
-- Issue 列表状态唯一来源是 URL query（筛选 + 排序 + 视图模式 view=/sv= + 分页 offset）; 批量选择是仅存的本地状态, 且在 query 变化时清空
+- Issue 列表状态唯一来源是 URL query（筛选 + 排序 + 视图模式 view=/sv= + 分页 offset）; priority 筛选（priority=URGENT…）与 priority 排序（sortBy=priority + order）同样保存在 URL query, 刷新后可恢复; 批量选择是仅存的本地状态, 且在 query 变化时清空
 - 批量操作约束：后端 `PATCH /api/issues` 事务原子（整体成功/失败）, UI 不得呈现部分成功; 每个批量目标携带独立 `expectedUpdatedAt`（乐观锁, 任一冲突整体 rollback 返回 CONFLICT）, 前端提交用户当前列表所见版本, CONFLICT 后显示统一 conflict 反馈并提供 reload（reload 清空旧 selection）, 不弹成功反馈; 批量关闭固定 closeReason COMPLETED（API 不支持传参, UI 文案明示）; 批量指派要求 assignee 是所有受影响 project 成员, UI 仅在选中项同属单一 project 时提供候选; VIEWER 不显示批量选择（后端同样拒绝）; MEMBER 的批量状态变更逐条校验 assignee 归属
-- Saved View 保存的是筛选定义（filters 对象）, 不复制 Issue 数据; 使用视图查询时 Issue 权限边界仍然生效
+- Saved View 保存的是筛选定义（filters 对象, 含 priority 筛选 / 排序状态）, 不复制 Issue 数据; 使用视图查询时 Issue 权限边界仍然生效
 - Dashboard 前端约束：统计数字必须来自 Dashboard Stats API (`GET /api/issues/stats/dashboard`), 禁止前端拉取全部 Issue 自行聚合; 统计范围保存在 URL query `?projectId=`（与 Issue 列表筛选同一约定）, 范围候选仅来自当前用户可访问 Project 列表; 范围失效（失去权限 / 不存在）时显示统一 Not Found 状态, 不以全 0 误导; closeReason 分布按后端枚举固定顺序展示并对缺失项补 0, 后端返回未知枚举值时原样渲染、不静默修正; closeReason 统计项不提供列表跳转（Issue 查询 API 不支持 closeReason 筛选）; Total / Open / Closed 卡片跳转复用 Issue 列表 URL query（state + projectId）
 - Issue Activity（审计日志）前端约束：Activity 区块为只读系统记录, 与评论区在结构上明确区分（独立 section / 扁平列表, 无写入口）; 数据来自 `GET /api/projects/:projectId/issues/:issueId/audit-logs`, action 文案映射以 `lib/db/issue-audit-logs.ts` 的 AuditLogAction 为准, 未知 action 原样展示原始名称兜底; 操作人名称复用详情页已加载的 members, 解析不到时退化展示 actorId, 不新增用户信息 API; 时间展示统一使用 `lib/ui/format.ts` 的 `formatTime`; 加载更多以 `offset=items.length` 追加并在 `items.length >= total` 后停止; Issue 切换时清理旧 Activity 状态; Activity 仅在详情 ready 后渲染, 无权限由详情页 FORBIDDEN / NOT_FOUND 整页状态兜底（不发起无效加载）
 - 统一交互规范（task-038 收敛, 全站生效）：
@@ -375,6 +376,7 @@ Project 成员关系（project_members.role）：
 - Issue 创建：ADMIN 任意 Project; MEMBER 所属 Project
 - Issue 编辑（title / description）：ADMIN 任意; MEMBER 仅自己创建的
 - Issue 状态变更：ADMIN 任意; MEMBER 仅自己负责（assignee）的
+- Issue priority 变更：ADMIN 任意; MEMBER 所属 Project 内（团队协作属性, 不要求创建者或负责人）; VIEWER 禁止
 - Issue 指派：ADMIN 任意; MEMBER 所属 Project 内
 - 评论创建：ADMIN 任意; MEMBER 所属 Project 内
 - 评论删除：ADMIN 任意; MEMBER 仅自己的
@@ -387,7 +389,7 @@ Project 成员关系（project_members.role）：
 ## 并发控制
 
 - Issue 更新必须使用乐观锁（updatedAt）
-  - 所有更新操作（状态、指派、标题、描述）必须提供 `expectedUpdatedAt` 参数
+  - 所有更新操作（状态、指派、标题、描述、priority）必须提供 `expectedUpdatedAt` 参数
   - 数据库层在更新前校验 `expectedUpdatedAt` 是否与当前记录一致, 且 UPDATE 语句本身携带 `updated_at` 版本条件（原子保护, 不允许"先 SELECT 再无版本条件 UPDATE"）
   - 不一致时抛出 `CONFLICT` 错误，包含当前 issue 数据
   - 状态变更必须原子执行
@@ -400,6 +402,7 @@ Project 成员关系（project_members.role）：
 - 发生冲突必须返回 CONFLICT 错误
 - 禁止静默覆盖
 - API 端点：`PATCH /api/issues/:id` 支持更新 title 和 description, 响应为更新后的完整 Issue（与 state / assignee 端点一致, 前端以此刷新本地数据与最新 updatedAt）
+- API 端点：`PATCH /api/issues/:id/priority` 修改 priority（输入 `{ priority, expectedUpdatedAt }`）, 权限 ADMIN 任意 / MEMBER 所属 Project / VIEWER FORBIDDEN, 事务内更新并写 `ISSUE_PRIORITY_CHANGED` 审计（真实变化才记录, metadata 含 fromPriority / toPriority）, 响应为更新后的完整 Issue
 
 ## 审计日志
 
@@ -408,6 +411,7 @@ Project 成员关系（project_members.role）：
 - 创建 Issue
 - 状态变更
 - 指派变更
+- priority 变更
 - 标题修改
 - 描述修改
 - 删除评论
@@ -421,6 +425,7 @@ Project 成员关系（project_members.role）：
 - ISSUE_CREATED
 - ISSUE_STATUS_CHANGED
 - ISSUE_ASSIGNEE_CHANGED
+- ISSUE_PRIORITY_CHANGED
 - ISSUE_TITLE_CHANGED
 - ISSUE_DESCRIPTION_CHANGED
 - PROJECT_MEMBER_ADDED
@@ -445,6 +450,7 @@ Project 成员关系（project_members.role）：
 - 创建 Issue + 审计日志
 - 更新 Issue 状态 + 审计日志
 - 更新 Issue assignee + 审计日志 + 通知
+- 更新 Issue priority + 审计日志
 - 创建 Issue 评论 + mention 记录 + mention 通知
 - 删除 Issue 评论 + mention 清理（级联）+ 审计日志
 - 添加 Project 成员 + 审计日志
@@ -601,6 +607,7 @@ Logger 模块提供结构化日志记录功能，位于 `lib/logger/`：
   - 009_add_user_role：users 增加 role（NOT NULL, 默认 MEMBER）; 现有用户按注册时间最早者迁移为 ADMIN, 其余 MEMBER; users 表因多表 FK CASCADE 引用不做重建, 枚举约束由应用层（Zod + Service）保证
   - 010_remove_other_close_reason：历史 closeReason OTHER 迁移为 NOT_PLANNED（幂等 UPDATE）
   - 011_extend_audit_logs_for_role_change：issue_audit_logs 重建, project_id 可空 + from_role/to_role 列 + USER_ROLE_CHANGED 动作
+  - 012_add_issue_priority：issues 增加 priority（NOT NULL, 默认 MEDIUM, 历史 Issue 全部迁移为 MEDIUM）; issue_audit_logs 重建增加 from_priority/to_priority 列 + ISSUE_PRIORITY_CHANGED 动作; issues 表与 009 同理不做重建, priority 枚举约束由应用层（issuePrioritySchema + Service）保证
   - 全新系统无历史用户时, 由注册服务引导首个用户为 ADMIN
 
 ## 核心实体
@@ -616,8 +623,9 @@ Logger 模块提供结构化日志记录功能，位于 `lib/logger/`：
 - archived 标记项目归档状态（Project Owner 可归档, 幂等）
 
 ### Issue (问题)
-- id, title, description, status, closeReason, projectId, createdById, assigneeId
+- id, title, description, status, closeReason, priority, projectId, createdById, assigneeId
 - 核心业务实体
+- priority 为固定枚举 URGENT / HIGH / MEDIUM / LOW, 非空, 缺省 MEDIUM; 合法性由 Validator（issuePrioritySchema 唯一枚举来源）与 Service 层强制（issues 表被 FK CASCADE 引用无法安全重建加 CHECK, 与 009 users.role 同模式）
 
 ### IssueComment (评论)
 - id, content, issueId, projectId, authorId, createdAt

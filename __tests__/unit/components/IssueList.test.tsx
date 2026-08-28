@@ -53,6 +53,7 @@ function makeIssue(overrides: Record<string, unknown> = {}) {
     description: null,
     status: 'OPEN',
     closeReason: null,
+    priority: 'MEDIUM',
     createdById: 'user-1',
     assigneeId: 'user-2',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -350,7 +351,7 @@ describe('IssueList', () => {
     const { rerender } = renderList();
     await screen.findByText('First issue');
 
-    await user.selectOptions(screen.getByTestId('filter-order'), 'asc');
+    await user.selectOptions(screen.getByTestId('filter-order'), 'oldest');
 
     expect(replaceMock).toHaveBeenCalledWith('/issues?order=asc', expect.anything());
 
@@ -359,7 +360,60 @@ describe('IssueList', () => {
     const calls = fetchMock.mock.calls.filter(([path]) => path.startsWith('/api/issues?'));
     const last = calls[calls.length - 1]?.[0] ?? '';
     expect(last).toContain('order=asc');
-    expect(last).toContain('sortBy=createdAt');
+  });
+
+  it('filters by priority through the URL and restores it after reload', async () => {
+    fetchMock.mockImplementation(mockApi({}));
+    const user = userEvent.setup();
+
+    const { rerender } = renderList();
+    await screen.findByText('First issue');
+
+    await user.selectOptions(screen.getByTestId('filter-priority'), 'URGENT');
+
+    expect(replaceMock).toHaveBeenCalledWith(
+      '/issues?priority=URGENT',
+      expect.anything()
+    );
+
+    await rerenderList(rerender);
+
+    const calls = fetchMock.mock.calls.filter(([path]) => path.startsWith('/api/issues?'));
+    expect(calls[calls.length - 1]?.[0]).toContain('priority=URGENT');
+
+    // Reload restores the selected filter
+    expect(screen.getByTestId('filter-priority')).toHaveValue('URGENT');
+  });
+
+  it('sorts by priority through the URL and refetches with the weight order', async () => {
+    fetchMock.mockImplementation(mockApi({}));
+    const user = userEvent.setup();
+
+    const { rerender } = renderList();
+    await screen.findByText('First issue');
+
+    await user.selectOptions(screen.getByTestId('filter-order'), 'priority-high');
+
+    expect(replaceMock).toHaveBeenCalledWith(
+      '/issues?sortBy=priority',
+      expect.anything()
+    );
+
+    await rerenderList(rerender);
+
+    const calls = fetchMock.mock.calls.filter(([path]) => path.startsWith('/api/issues?'));
+    const last = calls[calls.length - 1]?.[0] ?? '';
+    expect(last).toContain('sortBy=priority');
+
+    // Lowest priority sort adds the explicit ascending order
+    await user.selectOptions(screen.getByTestId('filter-order'), 'priority-low');
+
+    await rerenderList(rerender);
+
+    const calls2 = fetchMock.mock.calls.filter(([path]) => path.startsWith('/api/issues?'));
+    const last2 = calls2[calls2.length - 1]?.[0] ?? '';
+    expect(last2).toContain('sortBy=priority');
+    expect(last2).toContain('order=asc');
   });
 
   it('clears all filters back to the plain list', async () => {
@@ -848,5 +902,50 @@ describe('IssueList', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('save-view-form')).toBeNull();
     });
+  });
+
+  it('saves priority filter and priority sort as part of a personal view', async () => {
+    fetchMock.mockImplementation(mockApi({ savedViews: [] }));
+    const user = userEvent.setup();
+
+    const { rerender } = renderList();
+    await screen.findByText('First issue');
+
+    await user.selectOptions(screen.getByTestId('filter-priority'), 'URGENT');
+    await rerenderList(rerender);
+    await screen.findByText('First issue');
+
+    await user.selectOptions(screen.getByTestId('filter-order'), 'priority-high');
+    await rerenderList(rerender);
+    await screen.findByText('First issue');
+
+    await user.click(screen.getByTestId('save-view-toggle'));
+    await user.type(screen.getByLabelText('View name'), 'Urgent work');
+    await user.click(screen.getByTestId('submit-save-view'));
+
+    const createCall = fetchMock.mock.calls.find(
+      ([path, init]) => path === '/api/issues/saved-views' && init?.method === 'POST'
+    ) as [string, RequestInit];
+    expect(JSON.parse(String(createCall[1].body))).toEqual({
+      name: 'Urgent work',
+      filters: { priority: 'URGENT', sortBy: 'priority', order: 'desc' },
+    });
+  });
+
+  it('shows a priority badge on every issue row', async () => {
+    fetchMock.mockImplementation(
+      mockApi({
+        issues: listResult([
+          makeIssue({ priority: 'URGENT' }),
+          makeIssue({ id: 'issue-2', title: 'Second', priority: 'LOW' }),
+        ]),
+      })
+    );
+
+    renderList();
+    await screen.findByText('First issue');
+
+    expect(screen.getByTestId('issue-priority-issue-1')).toHaveTextContent('Urgent');
+    expect(screen.getByTestId('issue-priority-issue-2')).toHaveTextContent('Low');
   });
 });

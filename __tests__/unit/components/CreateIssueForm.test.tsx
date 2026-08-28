@@ -114,7 +114,36 @@ describe('CreateIssueForm', () => {
     ];
     expect(path).toBe('/api/projects/project-1/issues');
     expect(init.method).toBe('POST');
-    expect(init.body).toBe(JSON.stringify({ title: 'First issue', description: '' }));
+    expect(init.body).toBe(
+      JSON.stringify({ title: 'First issue', description: '', priority: 'MEDIUM' })
+    );
+  });
+
+  it('defaults the priority to Medium and submits the chosen level as the enum value', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation((path: string) => {
+      if (path === '/api/projects') return Promise.resolve(jsonResponse([makeProject()]));
+      return Promise.resolve(jsonResponse(makeCreatedIssue(), 201));
+    });
+
+    render(<CreateIssueForm initialProjectId="project-1" />);
+
+    // Default is Medium
+    expect(screen.getByLabelText('Priority')).toHaveValue('MEDIUM');
+
+    await user.type(screen.getByLabelText('Title'), 'Urgent thing');
+    await user.selectOptions(screen.getByLabelText('Priority'), 'URGENT');
+    await user.click(screen.getByTestId('submit-create-issue'));
+
+    const [, init] = fetchMock.mock.calls.find(([p]) => p === '/api/projects/project-1/issues') as [
+      string,
+      RequestInit
+    ];
+    expect(JSON.parse(init.body as string)).toEqual({
+      title: 'Urgent thing',
+      description: '',
+      priority: 'URGENT',
+    });
   });
 
   it('requires selecting a project when none is inherited', async () => {

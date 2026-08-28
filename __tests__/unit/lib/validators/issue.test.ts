@@ -1,4 +1,4 @@
-import { createIssueSchema, issueIdSchema, updateIssueStateSchema, updateIssueAssigneeSchema, batchUpdateIssuesSchema, issueFiltersSchema, presetViewKeySchema, presetViewParamsSchema, PRESET_VIEWS, PRESET_VIEW_KEYS } from '@/lib/validators/issue';
+import { createIssueSchema, issueIdSchema, updateIssueStateSchema, updateIssueAssigneeSchema, updateIssuePrioritySchema, issuePrioritySchema, batchUpdateIssuesSchema, issueFiltersSchema, presetViewKeySchema, presetViewParamsSchema, PRESET_VIEWS, PRESET_VIEW_KEYS } from '@/lib/validators/issue';
 import { ZodError } from 'zod';
 
 describe('Issue Validators', () => {
@@ -385,6 +385,79 @@ describe('Issue Validators', () => {
       };
       const result = batchUpdateIssuesSchema.parse(data);
       expect(result).toEqual(data);
+    });
+  });
+
+  describe('issuePrioritySchema', () => {
+    it.each(['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as const)(
+      'accepts the legal value %s',
+      (value) => {
+        expect(issuePrioritySchema.parse(value)).toBe(value);
+      }
+    );
+
+    it.each(['urgent', 'NORMAL', 'CRITICAL', '', 'P0', 'NONE'])(
+      'rejects the illegal value "%s"',
+      (value) => {
+        expect(() => issuePrioritySchema.parse(value)).toThrow(ZodError);
+      }
+    );
+  });
+
+  describe('createIssueSchema priority', () => {
+    it('accepts an explicit priority', () => {
+      const result = createIssueSchema.parse({ title: 'T', priority: 'URGENT' });
+      expect(result.priority).toBe('URGENT');
+    });
+
+    it('leaves the priority unset when absent (service defaults to MEDIUM)', () => {
+      const result = createIssueSchema.parse({ title: 'T' });
+      expect(result.priority).toBeUndefined();
+    });
+
+    it('rejects an illegal priority', () => {
+      expect(() => createIssueSchema.parse({ title: 'T', priority: 'NORMAL' })).toThrow(ZodError);
+    });
+  });
+
+  describe('updateIssuePrioritySchema', () => {
+    it('validates a priority change with its version token', () => {
+      const result = updateIssuePrioritySchema.parse({
+        priority: 'HIGH',
+        expectedUpdatedAt: '2024-01-01T00:00:00.000Z',
+      });
+      expect(result).toEqual({ priority: 'HIGH', expectedUpdatedAt: '2024-01-01T00:00:00.000Z' });
+    });
+
+    it('rejects a missing expectedUpdatedAt', () => {
+      expect(() =>
+        updateIssuePrioritySchema.parse({ priority: 'HIGH' })
+      ).toThrow(ZodError);
+    });
+
+    it('rejects an illegal priority', () => {
+      expect(() =>
+        updateIssuePrioritySchema.parse({
+          priority: 'CRITICAL',
+          expectedUpdatedAt: '2024-01-01T00:00:00.000Z',
+        })
+      ).toThrow(ZodError);
+    });
+  });
+
+  describe('issueFiltersSchema priority', () => {
+    it('accepts a priority filter and priority sorting', () => {
+      const result = issueFiltersSchema.parse({ priority: 'URGENT', sortBy: 'priority', order: 'asc' });
+      expect(result.priority).toBe('URGENT');
+      expect(result.sortBy).toBe('priority');
+    });
+
+    it('rejects an illegal priority filter', () => {
+      expect(() => issueFiltersSchema.parse({ priority: 'urgent' })).toThrow(ZodError);
+    });
+
+    it('rejects an unknown sortBy', () => {
+      expect(() => issueFiltersSchema.parse({ sortBy: 'title' })).toThrow(ZodError);
     });
   });
 

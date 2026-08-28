@@ -8,6 +8,7 @@ export interface Issue {
   description: string | null;
   status: string;
   closeReason: string | null;
+  priority: string;
   createdById: string;
   assigneeId: string | null;
   createdAt: string;
@@ -20,9 +21,18 @@ export interface IssueData {
   description: string | null;
   status: string;
   closeReason?: string | null;
+  priority?: string;
   createdById: string;
   assigneeId?: string | null;
 }
+
+/** Business weight of each priority level for sorting (never lexicographic). */
+export const PRIORITY_WEIGHTS: Record<string, number> = {
+  URGENT: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+};
 
 export interface IssueUpdateConflictError extends Error {
   code: 'CONFLICT';
@@ -32,13 +42,14 @@ export interface IssueUpdateConflictError extends Error {
 export function createIssue(db: Database.Database, data: IssueData): Issue {
   const now = new Date().toISOString();
   const id = randomUUID();
+  const priority = data.priority ?? 'MEDIUM';
 
   const stmt = db.prepare(`
-    INSERT INTO issues (id, project_id, title, description, status, close_reason, created_by_id, assignee_id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO issues (id, project_id, title, description, status, close_reason, priority, created_by_id, assignee_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  stmt.run(id, data.projectId, data.title, data.description, data.status, data.closeReason ?? null, data.createdById, data.assigneeId ?? null, now, now);
+  stmt.run(id, data.projectId, data.title, data.description, data.status, data.closeReason ?? null, priority, data.createdById, data.assigneeId ?? null, now, now);
 
   return {
     id,
@@ -47,6 +58,7 @@ export function createIssue(db: Database.Database, data: IssueData): Issue {
     description: data.description,
     status: data.status,
     closeReason: data.closeReason ?? null,
+    priority,
     createdById: data.createdById,
     assigneeId: data.assigneeId ?? null,
     createdAt: now,
@@ -56,7 +68,7 @@ export function createIssue(db: Database.Database, data: IssueData): Issue {
 
 export function findIssuesByProjectId(db: Database.Database, projectId: string): Issue[] {
   const stmt = db.prepare(`
-    SELECT id, project_id as projectId, title, description, status, close_reason as closeReason, created_by_id as createdById, assignee_id as assigneeId, created_at as createdAt, updated_at as updatedAt
+    SELECT id, project_id as projectId, title, description, status, close_reason as closeReason, priority, created_by_id as createdById, assignee_id as assigneeId, created_at as createdAt, updated_at as updatedAt
     FROM issues
     WHERE project_id = ?
     ORDER BY created_at DESC
@@ -67,7 +79,7 @@ export function findIssuesByProjectId(db: Database.Database, projectId: string):
 
 export function findIssueById(db: Database.Database, issueId: string): Issue | null {
   const stmt = db.prepare(`
-    SELECT id, project_id as projectId, title, description, status, close_reason as closeReason, created_by_id as createdById, assignee_id as assigneeId, created_at as createdAt, updated_at as updatedAt
+    SELECT id, project_id as projectId, title, description, status, close_reason as closeReason, priority, created_by_id as createdById, assignee_id as assigneeId, created_at as createdAt, updated_at as updatedAt
     FROM issues
     WHERE id = ?
   `);
@@ -79,7 +91,7 @@ export function findIssueById(db: Database.Database, issueId: string): Issue | n
 export function updateIssue(
   db: Database.Database,
   issueId: string,
-  updates: Partial<Pick<IssueData, 'status' | 'closeReason' | 'assigneeId' | 'title' | 'description'>>,
+  updates: Partial<Pick<IssueData, 'status' | 'closeReason' | 'priority' | 'assigneeId' | 'title' | 'description'>>,
   expectedUpdatedAt?: string
 ): Issue | null {
   const current = findIssueById(db, issueId);
@@ -105,6 +117,11 @@ export function updateIssue(
   if (updates.closeReason !== undefined) {
     fields.push('close_reason = ?');
     values.push(updates.closeReason);
+  }
+
+  if (updates.priority !== undefined) {
+    fields.push('priority = ?');
+    values.push(updates.priority);
   }
 
   if (updates.assigneeId !== undefined) {
@@ -166,6 +183,7 @@ export interface IssueFilters {
   projectIds?: string[];
   status?: string;
   closeReason?: string;
+  priority?: string;
   assigneeId?: string;
 }
 
@@ -194,6 +212,11 @@ export function countIssuesWithFilters(
   if (filters.closeReason) {
     conditions.push('close_reason = ?');
     values.push(filters.closeReason);
+  }
+
+  if (filters.priority) {
+    conditions.push('priority = ?');
+    values.push(filters.priority);
   }
 
   if (filters.assigneeId) {
@@ -237,6 +260,11 @@ export function findIssuesWithFilters(
     values.push(filters.closeReason);
   }
 
+  if (filters.priority) {
+    conditions.push('priority = ?');
+    values.push(filters.priority);
+  }
+
   if (filters.assigneeId) {
     conditions.push('assignee_id = ?');
     values.push(filters.assigneeId);
@@ -244,21 +272,32 @@ export function findIssuesWithFilters(
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-  // Map sortBy to actual column names
-  const sortColumnMap: Record<string, string> = {
-    createdAt: 'created_at',
-  };
-
-  const sortColumn = sortColumnMap[sorting.sortBy] || sorting.sortBy;
   const orderClause = sorting.order.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
+  // Priority sorting uses business weights (URGENT > HIGH > MEDIUM > LOW),
+  // never the lexicographic string order; equal priorities fall back to a
+  // stable updatedAt DESC secondary sort
+  const priorityWeights = `CASE priority WHEN 'URGENT' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 ELSE 1 END`;
+
+  let orderBy: string;
+  if (sorting.sortBy === 'priority') {
+    orderBy = `${priorityWeights} ${orderClause}, updated_at DESC`;
+  } else {
+    // Map sortBy to actual column names
+    const sortColumnMap: Record<string, string> = {
+      createdAt: 'created_at',
+    };
+    const sortColumn = sortColumnMap[sorting.sortBy] || sorting.sortBy;
+    orderBy = `${sortColumn} ${orderClause}`;
+  }
+
   const stmt = db.prepare(`
-    SELECT id, project_id as projectId, title, description, status, close_reason as closeReason,
+    SELECT id, project_id as projectId, title, description, status, close_reason as closeReason, priority,
            created_by_id as createdById, assignee_id as assigneeId,
            created_at as createdAt, updated_at as updatedAt
     FROM issues
     ${whereClause}
-    ORDER BY ${sortColumn} ${orderClause}
+    ORDER BY ${orderBy}
     LIMIT ? OFFSET ?
   `);
 

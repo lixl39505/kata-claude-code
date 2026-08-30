@@ -12,7 +12,11 @@ export type AuditLogAction =
   | 'ISSUE_COMMENT_DELETED'
   | 'PROJECT_ARCHIVED'
   | 'USER_ROLE_CHANGED'
-  | 'ISSUE_PRIORITY_CHANGED';
+  | 'ISSUE_PRIORITY_CHANGED'
+  | 'USER_CREATED'
+  | 'USER_DELETED'
+  | 'USER_PASSWORD_RESET'
+  | 'USER_PASSWORD_CHANGED';
 
 export interface IssueAuditLog {
   id: string;
@@ -28,6 +32,8 @@ export interface IssueAuditLog {
   toRole: string | null;
   fromPriority: string | null;
   toPriority: string | null;
+  /** Target user of system-level user actions (creation, deletion, …). */
+  targetUserId: string | null;
   createdAt: string;
 }
 
@@ -44,6 +50,7 @@ export interface IssueAuditLogData {
   toRole?: string | null;
   fromPriority?: string | null;
   toPriority?: string | null;
+  targetUserId?: string | null;
 }
 
 /**
@@ -61,11 +68,11 @@ export function createIssueAuditLog(
   const createdAt = new Date().toISOString();
 
   const stmt = db.prepare(`
-    INSERT INTO issue_audit_logs (id, issue_id, project_id, actor_id, action, from_status, to_status, from_assignee_id, to_assignee_id, from_role, to_role, from_priority, to_priority, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO issue_audit_logs (id, issue_id, project_id, actor_id, action, from_status, to_status, from_assignee_id, to_assignee_id, from_role, to_role, from_priority, to_priority, target_user_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  stmt.run(id, data.issueId ?? null, data.projectId ?? null, data.actorId, data.action, data.fromStatus ?? null, data.toStatus ?? null, data.fromAssigneeId ?? null, data.toAssigneeId ?? null, data.fromRole ?? null, data.toRole ?? null, data.fromPriority ?? null, data.toPriority ?? null, createdAt);
+  stmt.run(id, data.issueId ?? null, data.projectId ?? null, data.actorId, data.action, data.fromStatus ?? null, data.toStatus ?? null, data.fromAssigneeId ?? null, data.toAssigneeId ?? null, data.fromRole ?? null, data.toRole ?? null, data.fromPriority ?? null, data.toPriority ?? null, data.targetUserId ?? null, createdAt);
 
   return {
     id,
@@ -81,6 +88,7 @@ export function createIssueAuditLog(
     toRole: data.toRole ?? null,
     fromPriority: data.fromPriority ?? null,
     toPriority: data.toPriority ?? null,
+    targetUserId: data.targetUserId ?? null,
     createdAt,
   };
 }
@@ -101,7 +109,8 @@ export function findAuditLogsByIssueId(
            action, from_status as fromStatus, to_status as toStatus,
            from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
            from_role as fromRole, to_role as toRole,
-           from_priority as fromPriority, to_priority as toPriority, created_at as createdAt
+           from_priority as fromPriority, to_priority as toPriority,
+           target_user_id as targetUserId, created_at as createdAt
     FROM issue_audit_logs
     WHERE issue_id = ?
     ORDER BY created_at DESC
@@ -130,7 +139,8 @@ export function findAuditLogsByIssueIdPaginated(
            action, from_status as fromStatus, to_status as toStatus,
            from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
            from_role as fromRole, to_role as toRole,
-           from_priority as fromPriority, to_priority as toPriority, created_at as createdAt
+           from_priority as fromPriority, to_priority as toPriority,
+           target_user_id as targetUserId, created_at as createdAt
     FROM issue_audit_logs
     WHERE issue_id = ?
     ORDER BY created_at DESC
@@ -177,7 +187,8 @@ export function findAuditLogsByProjectId(
            action, from_status as fromStatus, to_status as toStatus,
            from_assignee_id as fromAssigneeId, to_assignee_id as toAssigneeId,
            from_role as fromRole, to_role as toRole,
-           from_priority as fromPriority, to_priority as toPriority, created_at as createdAt
+           from_priority as fromPriority, to_priority as toPriority,
+           target_user_id as targetUserId, created_at as createdAt
     FROM issue_audit_logs
     WHERE project_id = ?
     ORDER BY created_at DESC

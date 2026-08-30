@@ -77,7 +77,8 @@ describe('User Service', () => {
           role: 'MEMBER' as const,
           createdAt: '2026-01-01T00:00:00.000Z',
           updatedAt: '2026-01-01T00:00:00.000Z',
-        },
+  deletedAt: null,
+},
         {
           id: 'user-2',
           email: 'bob@example.com',
@@ -86,7 +87,8 @@ describe('User Service', () => {
           role: 'VIEWER' as const,
           createdAt: '2026-01-02T00:00:00.000Z',
           updatedAt: '2026-01-02T00:00:00.000Z',
-        },
+  deletedAt: null,
+},
       ]);
 
       const result = await listUsersForCurrentUser();
@@ -101,6 +103,7 @@ describe('User Service', () => {
             email: 'alice@example.com',
             name: 'Alice',
             role: 'MEMBER',
+            isSystemAdmin: false,
             createdAt: '2026-01-01T00:00:00.000Z',
             updatedAt: '2026-01-01T00:00:00.000Z',
           },
@@ -109,6 +112,7 @@ describe('User Service', () => {
             email: 'bob@example.com',
             name: 'Bob',
             role: 'VIEWER',
+            isSystemAdmin: false,
             createdAt: '2026-01-02T00:00:00.000Z',
             updatedAt: '2026-01-02T00:00:00.000Z',
           },
@@ -127,7 +131,8 @@ describe('User Service', () => {
           role: 'MEMBER' as const,
           createdAt: '2026-01-01T00:00:00.000Z',
           updatedAt: '2026-01-01T00:00:00.000Z',
-        },
+  deletedAt: null,
+},
       ]);
 
       const result = await listUsersForCurrentUser();
@@ -148,14 +153,17 @@ describe('User Service', () => {
   describe('updateUserRoleForCurrentUser', () => {
     it('lets an admin change another user role and writes an audit log', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
-      mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-2', passwordHash: 'hash', role: 'MEMBER' });
+      mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-2', passwordHash: 'hash', role: 'MEMBER',
+  deletedAt: null,
+});
       mockUpdateUserRole.mockReturnValue({
         ...mockUser,
         id: 'user-2',
         passwordHash: 'hash',
         role: 'VIEWER',
         updatedAt: '2026-02-01T00:00:00.000Z',
-      });
+  deletedAt: null,
+});
 
       const result = await updateUserRoleForCurrentUser('user-2', { role: 'VIEWER' });
 
@@ -166,6 +174,7 @@ describe('User Service', () => {
       });
       expect(mockCreateIssueAuditLog).toHaveBeenCalledWith(mockDb, {
         actorId: 'admin-1',
+        targetUserId: 'user-2',
         action: 'USER_ROLE_CHANGED',
         fromRole: 'MEMBER',
         toRole: 'VIEWER',
@@ -174,7 +183,9 @@ describe('User Service', () => {
 
     it('throws ForbiddenError when the caller is not an admin', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockUser);
-      mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-2', passwordHash: 'hash', role: 'MEMBER' });
+      mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-2', passwordHash: 'hash', role: 'MEMBER',
+  deletedAt: null,
+});
 
       await expect(
         updateUserRoleForCurrentUser('user-2', { role: 'VIEWER' })
@@ -201,7 +212,9 @@ describe('User Service', () => {
 
     it('throws ValidationError when demoting the last admin', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
-      mockFindUserById.mockReturnValue({ ...mockAdminUser, passwordHash: 'hash' });
+      mockFindUserById.mockReturnValue({ ...mockAdminUser, passwordHash: 'hash',
+  deletedAt: null,
+});
       mockCountUsersByRole.mockReturnValue(1); // only one admin left
 
       await expect(
@@ -212,7 +225,9 @@ describe('User Service', () => {
 
     it('allows demoting an admin while another admin remains', async () => {
       mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
-      mockFindUserById.mockReturnValue({ ...mockAdminUser, id: 'admin-2', passwordHash: 'hash', role: 'ADMIN' });
+      mockFindUserById.mockReturnValue({ ...mockAdminUser, id: 'admin-2', passwordHash: 'hash', role: 'ADMIN',
+  deletedAt: null,
+});
       mockCountUsersByRole.mockReturnValue(2);
       mockUpdateUserRole.mockReturnValue({
         ...mockAdminUser,
@@ -220,7 +235,8 @@ describe('User Service', () => {
         passwordHash: 'hash',
         role: 'MEMBER',
         updatedAt: '2026-02-01T00:00:00.000Z',
-      });
+  deletedAt: null,
+});
 
       const result = await updateUserRoleForCurrentUser('admin-2', { role: 'MEMBER' });
 

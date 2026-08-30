@@ -60,6 +60,6 @@ Phase 1–4 全部完成, 系统具备完整闭环能力：
 - 认证 + 用户级 RBAC + Project 成员双层权限
 - Issue 全生命周期（创建 / 编辑 / 状态 / 指派 / priority / 评论 / 批量 / 视图 / 统计）
 - 审计与通知
-- 完整前端界面（列表 / 详情 / Dashboard / 通知中心 / 角色管理）
+- 完整前端界面（列表 / 详情 / Dashboard / 通知中心 / 用户管理 / Profile）
 
-剩余 UI 功能闭环（Issue title / description 编辑 UI、Comment 删除 UI）与 Issue priority 已完成（priority 于实际使用前按 Task 043 补全纳入产品）, 不新增超出 Requirements 的业务能力, 后续进入实际使用、Bug Fix 与按需迭代阶段。
+剩余 UI 功能闭环（Issue title / description 编辑 UI、Comment 删除 UI）与 Issue priority 已完成（priority 于实际使用前按 Task 043 补全纳入产品）; User Administration + Profile（bootstrap 系统管理员 / ADMIN 用户创建・删除・重置密码 / 个人主页 / 自助修改密码）作为实际使用阶段的用户生命周期与 Profile 补全项（Task 045）完成, 不新增超出 Requirements 的业务能力, 后续进入实际使用、Bug Fix 与按需迭代阶段。

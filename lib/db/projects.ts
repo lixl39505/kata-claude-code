@@ -75,6 +75,27 @@ export function findProjectById(db: Database.Database, id: string): Project | nu
   return mapProjectRow(row);
 }
 
+/**
+ * Load several projects by id in created_at order. Used for membership-scoped
+ * listings (e.g. the profile's "my projects"); an empty id list returns [].
+ */
+export function findProjectsByIds(db: Database.Database, ids: string[]): Project[] {
+  if (ids.length === 0) {
+    return [];
+  }
+
+  const placeholders = ids.map(() => '?').join(',');
+  const stmt = db.prepare(`
+    SELECT ${PROJECT_COLUMNS}
+    FROM projects
+    WHERE id IN (${placeholders})
+    ORDER BY created_at ASC
+  `);
+
+  const rows = stmt.all(...ids) as ProjectRow[];
+  return rows.map((row) => mapProjectRow(row) as Project);
+}
+
 export function findProjectsByOwnerId(db: Database.Database, ownerId: string): Project[] {
   const stmt = db.prepare(`
     SELECT ${PROJECT_COLUMNS}

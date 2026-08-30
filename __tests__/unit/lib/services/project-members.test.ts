@@ -133,7 +133,9 @@ describe('Project Members Service', () => {
 
       mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-456', passwordHash: 'hash' });
+      mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-456', passwordHash: 'hash',
+  deletedAt: null,
+});
       mockFindProjectMember.mockReturnValue(null);
       mockFindProjectMembersWithDetails.mockReturnValue([mockMemberDetails]);
 
@@ -204,7 +206,9 @@ describe('Project Members Service', () => {
 
       mockRequireAuthenticatedUser.mockResolvedValue(mockAdminUser);
       mockFindProjectById.mockReturnValue(mockProject);
-      mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-456', passwordHash: 'hash' });
+      mockFindUserById.mockReturnValue({ ...mockUser, id: 'user-456', passwordHash: 'hash',
+  deletedAt: null,
+});
       mockFindProjectMember.mockReturnValue(mockMemberDetails);
 
       await expect(addProjectMember('project-123', input)).rejects.toThrow(ConflictError);

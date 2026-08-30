@@ -92,6 +92,7 @@ describe('Issue Service', () => {
     role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
+    deletedAt: null,
   };
 
   const mockAdminUser = {
@@ -134,6 +135,7 @@ describe('Issue Service', () => {
     role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
+    deletedAt: null,
   };
 
   const mockDb = {} as ReturnType<typeof getDb>;
@@ -727,6 +729,7 @@ describe('Issue Service', () => {
         toRole: null,
       fromPriority: null,
       toPriority: null,
+      targetUserId: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -767,6 +770,7 @@ describe('Issue Service', () => {
         toRole: null,
       fromPriority: null,
       toPriority: null,
+      targetUserId: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -819,6 +823,7 @@ describe('Issue Service', () => {
         toRole: null,
       fromPriority: null,
       toPriority: null,
+      targetUserId: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -874,6 +879,7 @@ describe('Issue Service', () => {
         toRole: null,
       fromPriority: null,
       toPriority: null,
+      targetUserId: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -1135,6 +1141,7 @@ describe('Issue Service', () => {
         toRole: null,
       fromPriority: null,
       toPriority: null,
+      targetUserId: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 
@@ -1189,6 +1196,7 @@ describe('Issue Service', () => {
         toRole: null,
       fromPriority: null,
       toPriority: null,
+      targetUserId: null,
         createdAt: '2024-01-01T00:00:00.000Z',
       });
 

@@ -76,6 +76,7 @@ describe('Transaction Rollback Tests', () => {
         to_role TEXT,
         from_priority TEXT,
         to_priority TEXT,
+        target_user_id TEXT,
         created_at TEXT NOT NULL,
         FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE,
         FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,

@@ -58,7 +58,8 @@ describe('Issue Batch Optimistic Locking (real database rollback)', () => {
         name TEXT NOT NULL,
         role TEXT NOT NULL DEFAULT 'MEMBER',
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
       );
 
       CREATE TABLE projects (
@@ -105,6 +106,7 @@ describe('Issue Batch Optimistic Locking (real database rollback)', () => {
         to_role TEXT,
         from_priority TEXT,
         to_priority TEXT,
+        target_user_id TEXT,
         created_at TEXT NOT NULL,
         FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE,
         FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,

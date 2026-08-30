@@ -21,7 +21,8 @@ function createTestDb(): Database.Database {
       name TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'MEMBER' CHECK (role IN ('ADMIN', 'MEMBER', 'VIEWER')),
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
     );
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);

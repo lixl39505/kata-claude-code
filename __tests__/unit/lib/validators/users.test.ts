@@ -10,6 +10,10 @@ import {
 import {
   userIdParamsSchema,
   updateUserRoleSchema,
+  passwordSchema,
+  createUserSchema,
+  resetUserPasswordSchema,
+  changeOwnPasswordSchema,
 } from '@/lib/validators/users';
 
 describe('userRoleSchema', () => {
@@ -69,5 +73,65 @@ describe('updateUserRoleSchema', () => {
   it('rejects an illegal role', () => {
     expect(updateUserRoleSchema.safeParse({ role: 'SUPERUSER' }).success).toBe(false);
     expect(updateUserRoleSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('passwordSchema', () => {
+  it('accepts an 8+ character password', () => {
+    expect(passwordSchema.safeParse('admin123').success).toBe(true);
+    expect(passwordSchema.safeParse('a-very-long-password').success).toBe(true);
+  });
+
+  it('rejects empty or too-short passwords', () => {
+    expect(passwordSchema.safeParse('').success).toBe(false);
+    expect(passwordSchema.safeParse('1234567').success).toBe(false);
+  });
+});
+
+describe('createUserSchema', () => {
+  const valid = {
+    name: 'New User',
+    email: 'new@example.com',
+    role: 'MEMBER' as const,
+    password: 'admin123',
+  };
+
+  it('accepts a complete payload', () => {
+    expect(createUserSchema.parse(valid)).toEqual(valid);
+  });
+
+  it('rejects an illegal role, bad email, empty name or short password', () => {
+    expect(createUserSchema.safeParse({ ...valid, role: 'SUPERUSER' }).success).toBe(false);
+    expect(createUserSchema.safeParse({ ...valid, email: 'not-an-email' }).success).toBe(false);
+    expect(createUserSchema.safeParse({ ...valid, name: '  ' }).success).toBe(false);
+    expect(createUserSchema.safeParse({ ...valid, password: 'short' }).success).toBe(false);
+  });
+});
+
+describe('resetUserPasswordSchema', () => {
+  it('requires a compliant new password', () => {
+    expect(resetUserPasswordSchema.safeParse({ newPassword: 'admin123' }).success).toBe(true);
+    expect(resetUserPasswordSchema.safeParse({ newPassword: 'short' }).success).toBe(false);
+    expect(resetUserPasswordSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('changeOwnPasswordSchema', () => {
+  it('accepts a change with both passwords', () => {
+    expect(
+      changeOwnPasswordSchema.parse({ oldPassword: 'admin123', newPassword: 'next-password' })
+    ).toEqual({ oldPassword: 'admin123', newPassword: 'next-password' });
+  });
+
+  it('rejects a missing old password', () => {
+    expect(
+      changeOwnPasswordSchema.safeParse({ oldPassword: '', newPassword: 'next-password' }).success
+    ).toBe(false);
+  });
+
+  it('rejects an identical new password', () => {
+    expect(
+      changeOwnPasswordSchema.safeParse({ oldPassword: 'admin123', newPassword: 'admin123' }).success
+    ).toBe(false);
   });
 });

@@ -66,7 +66,8 @@
 /app
     /(app)/            # 受保护路由组（客户端守卫）
         layout.tsx     # AuthProvider + AuthGate + AppShell
-        admin/users/   # 用户角色管理页（仅 ADMIN 可见入口）
+        admin/users/   # 用户管理页（列表 / 创建 / 删除 / 重置密码 / 角色修改, 仅 ADMIN 可见入口）
+        profile/        # Profile 页（所有登录用户）
         dashboard/     # Dashboard 统计页（?projectId= 范围切换, 统计卡片跳转 /issues）
         notifications/
         issues/        # Issue 列表页（URL query 保存筛选）
@@ -79,11 +80,12 @@
     /login             # 登录页（最小登录表单）
     /page.tsx          # 跳转 /dashboard
 /components
-    /admin             # UserAdmin（用户列表 + 角色修改, 仅 ADMIN 显示管理控件）
+    /admin             # UserAdmin（用户列表 + System Admin 标识 + 创建用户 + 删除（软删除确认） + 重置密码 + 角色修改, 仅 ADMIN 显示管理控件）
     /auth              # AuthProvider / AuthGate / LoginForm
     /layout            # AppShell / MainNav
     /dashboard         # DashboardView / StatCard / CloseReasonBreakdown
     /notifications     # UnreadCountBadge / NotificationList / unread-sync(窗口事件)
+    /profile           # ProfileView（基本信息 / 我的项目 / 分配给我的 Issues / @我的评论 / 修改自己的密码, 数据组合现有 API）
     /projects          # ProjectList / CreateProjectForm / ProjectDetail / ProjectMembers
     /issues            # IssueList / CreateIssueForm / IssueDetail / IssueEditForm / IssueActivity / IssueViewTabs / IssueBatchBar
     /ui                # 共享交互层: states(loading/error/empty, page/inline) / ConfirmDialog / feedback(Toast) / form(FormField・FormSelect・FormTextarea・FormError・required・hideLabel)
@@ -93,7 +95,7 @@
     notifications.ts   # fetchUnreadCount / fetchNotifications / markNotificationRead / markNotificationsRead
     projects.ts        # fetchProjects / createProject / fetchProject / fetchProjectMembers / archiveProject / addProjectMember / removeProjectMember（成员 name 字段）
     issues.ts          # fetchIssues（含 priority 筛选 / priority 权重排序）/ createIssue（title・description・priority）/ fetchIssue / updateIssue（title・description 编辑）/ updateIssueState / updateIssueAssignee / updateIssuePriority / fetchComments / createComment / deleteComment / batchUpdateIssues（每条目标携带 expectedUpdatedAt）/ fetchDashboardStats / fetchIssueAuditLogs / preset・saved view 函数
-    users.ts           # fetchUsers（{items,total}, 含 role, 不含 passwordHash）/ updateUserRole
+    users.ts           # fetchUsers（{items,total}, 含 role 与 isSystemAdmin, 不含 passwordHash）/ updateUserRole / createUser / deleteUser / resetUserPassword / fetchMyProjects / changeMyPassword
 /lib/ui
     format.ts          # formatTime 等共享展示格式化工具（单一实现, 组件不得重复定义）
     errors.ts          # friendlyApiError: ApiError code → 用户文案统一映射（基础映射 + 业务 override）
@@ -381,10 +383,40 @@ Project 成员关系（project_members.role）：
 - 评论创建：ADMIN 任意; MEMBER 所属 Project 内
 - 评论删除：ADMIN 任意; MEMBER 仅自己的
 - 批量操作：ADMIN 直接允许; MEMBER 逐条校验（状态变更要求 assignee）; VIEWER 禁止
-- 用户角色管理：仅 ADMIN; 系统至少保留一名 ADMIN（降级最后一名 ADMIN 返回 VALIDATION_ERROR）; 角色由服务端控制, 注册不接受 role 字段
+- 用户角色管理：仅 ADMIN; 系统至少保留一名 ADMIN（降级最后一名 ADMIN 返回 VALIDATION_ERROR）; 角色由服务端控制, 注册不接受 role 字段; bootstrap admin（系统管理员）不可降级
+- 用户管理（创建 / 删除 / 重置密码）：仅 ADMIN; 不可删除 bootstrap admin / 登录管理员自己 / 最后一名 ADMIN; bootstrap admin 密码仅其本人可重置
+- Profile 读取 / 自助修改密码：仅限 currentUser（requireAuthenticatedUser）, 客户端不可指定目标用户
 - 注册引导：全新系统第一个注册用户为 ADMIN, 其后为 MEMBER
 - Issue assignee 必须是该 Project 的 Member
 - Project 至少需要保留一名 Owner
+
+## 系统初始化（bootstrap admin）
+
+- 启动钩子：根目录 `instrumentation.ts` 的 `register()`（Next.js instrumentation, 服务就绪前执行一次）→ `initializeDatabase()`（schema + 待执行迁移）→ `ensureBootstrapAdmin()`
+- 这同时是"应用启动时自动执行待执行的迁移"架构声明的实际接线点
+- bootstrap admin 种子为代码级（非 SQL migration）：初始密码必须经 scrypt hash, SQL 无法完成
+- 固定常量标识：`BOOTSTRAP_ADMIN_EMAIL = 'admin@system.internal'`（内部占位 email, 满足 users.email NOT NULL/UNIQUE）+ 登录名 `admin`; 不新增数据库字段（isSuperAdmin 等）
+- 幂等语义：账号已存在则直接返回 —— 不重置密码、不覆盖 name / role / deleted_at, 不因重启恢复默认密码
+- 登录兼容：login 输入 `admin` 别名解析到占位 email; 普通用户仍走 email; 软删除用户登录失败
+- 展示映射：bootstrap admin 的公开表示（/api/auth/me、用户列表）email 显示为 `admin`, 不暴露占位值; 用户管理页显示 `System Admin` 标识
+- 保护：bootstrap admin 不可删除（FORBIDDEN）、不可降级（FORBIDDEN）; 可修改自己的密码
+
+## 用户删除的数据一致性
+
+- 采用软删除：`users.deleted_at`（NULL = 活跃）, 加列不重建 users 表（FK CASCADE 子表约束, 与 009/012 同模式）
+- 软删除原因：issues.created_by_id / issue_comments.author_id / issue_audit_logs.actor_id 均为 ON DELETE CASCADE, 物理删除会级联销毁业务历史
+- 删除时单事务执行：`softDeleteUser` + `purgeDeletedUserData`（删除 project_members / notifications / saved_views; 将 assignee_id 置空并刷新 updated_at）+ USER_DELETED 审计
+- 保留不动：其创建的 Issue（created_by_id 不变）、其评论（author_id 不变）、审计历史（actor_id 不变）; 名称解析退化展示 userId
+- 已删除用户：登录失败、会话失效（getCurrentUser 查活跃用户）、不出现在用户列表 / 成员候选 / ADMIN 计数; 其 email 仍占用（注册与 ADMIN 创建用户的唯一性检查含软删除行）
+
+## Profile 与密码 API
+
+- `GET /api/me/projects`：当前用户显式 membership 的 Project（ADMIN 不因全局访问权扩大范围）; 严格绑定 currentUser, 无客户端 userId 参数
+- Assigned Issues：前端组合现有 `GET /api/issues?assigneeId=<self>`; View all 跳转现有 assignee 筛选
+- @我的评论：复用现有 Notification API（数据源含 authorName / commentContent / isRead）, 前端过滤 type=MENTION, 不建第二套 mention 存储; Project access 边界不变
+- `PATCH /api/me/password`：requireAuthenticatedUser + 旧密码校验（错误返回 VALIDATION_ERROR 且不修改）+ 新旧相同拒绝 + scrypt hash; 仅作用于 currentUser
+- `POST /api/users/:id/reset-password`：ADMIN-only 免旧密码; bootstrap admin 目标仅限本人
+- Session 行为：修改 / 重置密码后当前 session 保持有效（系统无 session version / revoke 体系, 不为此扩展）
 
 ## 并发控制
 
@@ -433,6 +465,11 @@ Project 成员关系（project_members.role）：
 - ISSUE_COMMENT_DELETED
 - PROJECT_ARCHIVED
 - USER_ROLE_CHANGED
+- ISSUE_PRIORITY_CHANGED
+- USER_CREATED
+- USER_DELETED
+- USER_PASSWORD_RESET
+- USER_PASSWORD_CHANGED
 
 规则：
 
@@ -608,6 +645,7 @@ Logger 模块提供结构化日志记录功能，位于 `lib/logger/`：
   - 010_remove_other_close_reason：历史 closeReason OTHER 迁移为 NOT_PLANNED（幂等 UPDATE）
   - 011_extend_audit_logs_for_role_change：issue_audit_logs 重建, project_id 可空 + from_role/to_role 列 + USER_ROLE_CHANGED 动作
   - 012_add_issue_priority：issues 增加 priority（NOT NULL, 默认 MEDIUM, 历史 Issue 全部迁移为 MEDIUM）; issue_audit_logs 重建增加 from_priority/to_priority 列 + ISSUE_PRIORITY_CHANGED 动作; issues 表与 009 同理不做重建, priority 枚举约束由应用层（issuePrioritySchema + Service）保证
+  - 013_user_administration：users 增加 deleted_at（软删除标记, NULL = 活跃）; issue_audit_logs 重建增加 USER_CREATED/USER_DELETED/USER_PASSWORD_RESET/USER_PASSWORD_CHANGED 动作与 target_user_id 列（无 FK, 保证审计历史存活）
   - 全新系统无历史用户时, 由注册服务引导首个用户为 ADMIN
 
 ## 核心实体

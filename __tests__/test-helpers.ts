@@ -98,6 +98,7 @@ export function createTestUser(overrides?: Partial<User>): User {
     role: overrides?.role || 'MEMBER',
     createdAt: overrides?.createdAt || now,
     updatedAt: overrides?.updatedAt || now,
+    deletedAt: overrides?.deletedAt ?? null,
   };
 }
 
@@ -107,8 +108,8 @@ export function createTestUserData(overrides?: Partial<UserData>): UserData {
     email: overrides?.email || 'test@example.com',
     passwordHash: overrides?.passwordHash || 'test-hash',
     name: overrides?.name || 'Test User',
-    role: overrides?.role || 'MEMBER',
-  };
+    role: overrides?.role || 'MEMBER'
+};
 }
 
 // Create a test project

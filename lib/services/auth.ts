@@ -2,18 +2,28 @@ import { getDb } from '@/lib/db';
 import {
   createUser,
   findUserByEmail,
+  findUserByEmailIncludingDeleted,
   findUserById,
   countUsers,
+  updateUser,
 } from '@/lib/db/users';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_USERNAME,
+  toDisplayEmail,
+} from '@/lib/db/bootstrap';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import {
   createSession,
   destroySession,
   getSession,
 } from '@/lib/auth/session';
+import { executeInTransactionAsync } from '@/lib/db/transaction';
+import { createIssueAuditLog } from '@/lib/db/issue-audit-logs';
 import {
   UnauthenticatedError,
   ConflictError,
+  ValidationError,
 } from '@/lib/errors';
 import type { RegisterInput, UserRole } from '@/lib/validators/auth';
 import { logInfo, getRequestId } from '@/lib/logger';
@@ -38,7 +48,8 @@ export type AuthenticatedUser = User;
 function toPublicUser(user: User): User {
   return {
     id: user.id,
-    email: user.email,
+    // The bootstrap admin's internal placeholder email is never exposed
+    email: toDisplayEmail(user.email),
     name: user.name,
     role: user.role,
     createdAt: user.createdAt,
@@ -49,8 +60,10 @@ function toPublicUser(user: User): User {
 export async function register(data: RegisterInput): Promise<User> {
   const db = getDb();
 
-  // Check if email already exists
-  const existingUser = findUserByEmail(db, data.email);
+  // Check if email already exists. Deleted users still occupy their address
+  // (their history references the row), so uniqueness includes soft-deleted
+  // rows — otherwise the INSERT would hit the physical UNIQUE constraint.
+  const existingUser = findUserByEmailIncludingDeleted(db, data.email);
   if (existingUser) {
     throw new ConflictError('Email already registered');
   }
@@ -81,8 +94,12 @@ export async function register(data: RegisterInput): Promise<User> {
 export async function login(email: string, password: string): Promise<User> {
   const db = getDb();
 
-  // Find user by email
-  const user = findUserByEmail(db, email);
+  // The bootstrap admin logs in with its fixed username; everyone else uses
+  // their email. Both resolve to the same email-based lookup.
+  const lookupEmail = email === BOOTSTRAP_ADMIN_USERNAME ? BOOTSTRAP_ADMIN_EMAIL : email;
+
+  // Find user by email (soft-deleted users are invisible → login fails)
+  const user = findUserByEmail(db, lookupEmail);
   if (!user) {
     throw new UnauthenticatedError('Invalid email or password');
   }
@@ -143,4 +160,60 @@ export async function requireAuthenticatedUser(): Promise<AuthenticatedUser> {
   }
 
   return user;
+}
+
+/**
+ * Change the current user's own password. Strictly bound to the session
+ * user — the client never supplies a target id. The old password must be
+ * verified; the new one is hashed with the standard mechanism. The current
+ * session intentionally stays valid (no session-invalidation system exists).
+ */
+export async function changeOwnPassword(data: {
+  oldPassword: string;
+  newPassword: string;
+}): Promise<{ success: true }> {
+  const db = getDb();
+  const currentUser = await requireAuthenticatedUser();
+
+  // Load the full row (with hash) — findUserById only returns active users,
+  // so a soft-deleted session user is treated as unauthenticated
+  const user = findUserById(db, currentUser.id);
+  if (!user) {
+    throw new UnauthenticatedError('Authentication required');
+  }
+
+  // Verify the old password before touching anything
+  const isValid = await verifyPassword(data.oldPassword, user.passwordHash);
+  if (!isValid) {
+    throw new ValidationError('The current password is incorrect');
+  }
+
+  // Same-password updates are rejected up front (also schema-refined)
+  if (data.oldPassword === data.newPassword) {
+    throw new ValidationError('The new password must be different from the current one');
+  }
+
+  const passwordHash = await hashPassword(data.newPassword);
+
+  await executeInTransactionAsync(db, (txnDb) => {
+    const updated = updateUser(txnDb, user.id, { passwordHash });
+    if (!updated) {
+      throw new UnauthenticatedError('Authentication required');
+    }
+
+    // Password audits record actor/target/action only — never password
+    // material in any form
+    createIssueAuditLog(txnDb, {
+      actorId: user.id,
+      targetUserId: user.id,
+      action: 'USER_PASSWORD_CHANGED',
+    });
+  });
+
+  logInfo('User changed own password', {
+    userId: user.id,
+    requestId: getRequestId(),
+  });
+
+  return { success: true };
 }

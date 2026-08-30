@@ -52,10 +52,11 @@
 - Issue 剩余核心 UI 功能闭环（title / description 详情页内联编辑 IssueEditForm・权限入口 ADMIN 任意 / MEMBER 创建者 / VIEWER 无・乐观锁与 CONFLICT 共享 banner 重载重试・校验错误保留输入; 评论删除 UI・ConfirmDialog 确认・权限入口 ADMIN 任意 / MEMBER 自己的 / VIEWER 无・失败评论保留; PATCH /api/issues/:id 响应修正为返回完整 Issue）
 - Issue 批量操作乐观锁对齐（task-042-batch-optimistic-locking, 关闭 Task 041 审计 F-003 HIGH）: 批量请求改为 `issues: [{ id, expectedUpdatedAt }]` 逐目标携带版本, Validator 强制版本字段与 id 去重并拒绝旧 issueIds 形状; Service 在同一事务内逐条真实版本校验, 任一 CONFLICT 整体 rollback（含 AuditLog 等同事务副作用）, ADMIN 不绕过; DB 层 UPDATE 语句携带 updated_at 版本条件（原子保护）; 修复批量事务 Promise 未 await 导致失败仍返回 success 的缺陷; 前端提交列表所见版本, CONFLICT 显示统一 conflict 反馈并提供 reload（清空旧 selection）
 - Issue priority 全链路与需求定义收敛（task-043-issue-priority-and-requirements-alignment, 关闭 Task 041 审计 F-001 MEDIUM / F-002・F-004・F-005・F-008 LOW）: migration 012（issues.priority NOT NULL 默认 MEDIUM・历史数据回填・审计表重建增加 from_priority/to_priority + ISSUE_PRIORITY_CHANGED）; issuePrioritySchema 唯一枚举来源; 创建可设置 priority（缺省 MEDIUM）; PATCH /api/issues/:id/priority（ADMIN 任意 / MEMBER 所属 Project / VIEWER 拒绝, 乐观锁, 真实变化才写审计）; 列表 priority 筛选 + 业务权重排序（CASE 权重 + updatedAt DESC 次级稳定排序, 非字典序）; 前端创建下拉 / 详情就地修改（CONFLICT 共享 banner）/ 列表 Badge・筛选・排序 URL 同步 / Saved View 保存恢复 priority 状态; requirements 正式定义 priority・reporter 收敛为 createdById・补 Notification / Preset View / Saved View / Dashboard 功能章节・Scope 措辞对齐; 清理测试 displayName 残留
+- 用户生命周期与 Profile 补全（task-045-user-administration-and-profile）: 根目录 instrumentation.ts 启动钩子（initializeDatabase + ensureBootstrapAdmin, 顺带接线"启动自动迁移"）; bootstrap 系统管理员 admin/admin123（scrypt hash 存储・幂等种子不重置已改密码・登录别名 admin・UI 展示 admin 不暴露占位 email・不可删除不可降级）; migration 013（users.deleted_at 软删除 + 审计表 USER_CREATED/USER_DELETED/USER_PASSWORD_RESET/USER_PASSWORD_CHANGED 动作与 target_user_id 列）; ADMIN 用户管理（POST /api/users 创建・DELETE /api/users/:id 软删除（历史 Issue/评论/审计保留, 指派解除, 个人数据清理, 单事务）・POST /api/users/:id/reset-password（bootstrap admin 密码仅本人可改）; UserAdmin UI 扩展 System Admin 标识・创建表单・删除确认・重置密码对话框）; Profile 页 /profile（基本信息・我的项目（显式 membership, ADMIN 不越界）・分配给我的 Issues（复用 assignee 筛选 + View all）・@我的评论（复用 Notification 数据源过滤 MENTION）・修改自己的密码 PATCH /api/me/password（旧密码校验・新旧相同拒绝・session 保持））; AppShell 全角色 Profile 入口; 密码审计仅记录 actor/target/action/timestamp
 
 ## 当前任务
 
-- Issue priority 全链路与需求定义收敛（task-043-issue-priority-and-requirements-alignment）- 已完成
+- 用户生命周期与 Profile 补全（task-045-user-administration-and-profile）- 已完成
 
 ## 近期待办候选
 
@@ -78,7 +79,7 @@
 - 是否需要权限模型（RBAC 或简化版）✅ 用户级 RBAC（ADMIN / MEMBER / VIEWER）已正式实现
 - 是否需要通知系统 ✅ 已实现（mention / assignee 变更 / 未读计数 / 批量已读）
 - 批量操作绕过乐观锁的并发覆盖风险（Task 041 审计 F-003, HIGH）✅ Task 042 已关闭（每目标 expectedUpdatedAt + 事务内逐条校验 + 任一冲突整体 rollback）
-- Task 041 审计 Findings 状态：F-001（priority 声明未实现）✅ Task 043 关闭; F-002（reporter/createdById 命名漂移）✅ Task 043 关闭; F-003 ✅ Task 042 关闭; F-004（Preset View 未入 Requirements）✅ Task 043 关闭; F-005（Notification/SavedView/Dashboard 定义不足）✅ Task 043 关闭; F-008（测试 displayName 残留）✅ Task 043 关闭; F-006（注册无 UI）/ F-007（部分薄路由无 handler 测试）保留为非阻塞观察项
+- Task 041 审计 Findings 状态：F-001（priority 声明未实现）✅ Task 043 关闭; F-002（reporter/createdById 命名漂移）✅ Task 043 关闭; F-003 ✅ Task 042 关闭; F-004（Preset View 未入 Requirements）✅ Task 043 关闭; F-005（Notification/SavedView/Dashboard 定义不足）✅ Task 043 关闭; F-008（测试 displayName 残留）✅ Task 043 关闭; F-006（注册仅 API 无 UI）✅ 不再以原问题形式跟踪 —— Task 045 提供 bootstrap 系统管理员与 ADMIN 创建用户能力, 正常用户创建流程不依赖公开 Register UI; 公开 `/api/auth/register` 按现有产品策略保留, 本任务不强制删除; F-007（部分薄路由无 handler 测试）与 F-009（测试 reporter 措辞 cosmetic）保持 LOW 观察
 
 ## 完成判断（MVP）
 
@@ -104,3 +105,6 @@
 - 用户可以通过 UI 编辑 Issue 的 title / description（含乐观锁冲突处理）✅
 - ADMIN / 评论作者可以通过 UI 删除评论 ✅
 - 用户可以创建时设置 Issue priority、在详情页修改 priority（ADMIN 任意 / MEMBER 所属 Project / VIEWER 只读）、在列表按 priority 筛选与排序 ✅
+- 新安装系统无需手工调用 API 即存在可登录的 bootstrap ADMIN（admin / admin123）, 默认密码修改后不因重启恢复 ✅
+- ADMIN 可以通过 UI 完成用户生命周期管理（创建 / 删除 / 重置密码 / 改角色）, 删除不破坏 Issue / 评论 / 审计历史 ✅
+- 所有登录用户都有可达 Profile（基本信息 / 我的项目 / 分配给我的 Issues / @我的评论 / 修改自己的密码）, 数据严格绑定 currentUser ✅

@@ -230,6 +230,50 @@ Issue
 - 不允许通过请求伪造角色
 - 角色变更写入审计日志
 - 不可降级最后一名 ADMIN
+- 系统管理员（bootstrap admin）不可降级
+
+系统初始化
+
+- 系统首次初始化数据库时自动创建默认系统管理员：登录名 `admin`、初始密码 `admin123`、名称 Admin、角色 ADMIN
+- 初始化幂等：已存在则不重复创建、不重置密码、不覆盖 name / role 与用户后续修改
+- 默认管理员允许使用固定登录名 `admin` 登录；普通用户沿用 email 登录；UI 展示为 `admin` / `Admin`，不暴露内部占位 email
+- 初始密码仅以 hash 存储；修改后不因重启恢复
+- 默认管理员不可删除、不可降级（可修改自己的密码）
+
+用户管理（User Management）
+
+ADMIN 可以：
+
+- 查看用户列表（Name / Email / Role / 创建时间）
+- 创建用户（POST /api/users，含 name / email / role / password）
+- 删除普通用户（软删除，DELETE /api/users/:id）
+- 修改用户角色
+- 重置普通用户密码（POST /api/users/:id/reset-password，不要求旧密码）
+
+规则：
+
+- MEMBER / VIEWER 无任何用户管理权限
+- 不可删除：默认管理员、登录管理员自己、最后一名 ADMIN
+- 用户删除不级联删除历史业务数据：其创建的 Issue、评论、审计日志保留；其被指派的 Issue 解除指派；Project 成员关系、通知、Saved View 删除
+- 系统管理员密码仅其本人可修改（其他 ADMIN 不可重置）
+- 用户管理操作写入审计日志（USER_CREATED / USER_DELETED / USER_PASSWORD_RESET / USER_ROLE_CHANGED）
+
+Profile（个人主页）
+
+所有登录用户（ADMIN / MEMBER / VIEWER）拥有 Profile（/profile），包含：
+
+- 基本信息：Name / Email（或登录名）/ Role（只读）
+- 我的项目：自己显式加入的 Project（ADMIN 也不因全局访问权而把全部 Project 算作"我的"）
+- 分配给我的 Issues（最近若干条，可跳转完整列表筛选）
+- @ 我的评论（复用通知数据源，含已读状态与评论锚点跳转）
+- 修改自己的密码
+
+密码（Password）
+
+- 自助修改密码必须验证旧密码（PATCH /api/me/password）；新旧相同拒绝
+- ADMIN 重置密码不要求旧密码
+- 密码不少于 8 字符，不能以明文存储或记录
+- 修改 / 重置密码写入审计日志，审计内容仅含操作者 / 目标用户 / 操作 / 时间
 
 通知（Notification）
 
@@ -268,6 +312,7 @@ Dashboard 统计
 - 删除评论
 - 项目归档
 - 角色变更
+- 用户创建 / 删除 / 密码重置 / 密码修改
 - 添加 / 移除 Project 成员
 - 批量 Issue 操作（状态 / 指派）
 

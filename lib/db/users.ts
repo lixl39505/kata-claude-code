@@ -10,6 +10,8 @@ export interface User {
   role: UserRole;
   createdAt: string;
   updatedAt: string;
+  /** Soft-delete marker — NULL means the user is active. */
+  deletedAt: string | null;
 }
 
 export interface UserData {
@@ -26,7 +28,8 @@ const USER_COLUMNS = `
   name,
   role,
   created_at as createdAt,
-  updated_at as updatedAt
+  updated_at as updatedAt,
+  deleted_at as deletedAt
 `;
 
 export function createUser(db: Database.Database, data: UserData): User {
@@ -48,10 +51,33 @@ export function createUser(db: Database.Database, data: UserData): User {
     role: data.role,
     createdAt: now,
     updatedAt: now,
+    deletedAt: null,
   };
 }
 
+/**
+ * Find an active (non-deleted) user by email. Soft-deleted users are
+ * invisible to login and normal lookups.
+ */
 export function findUserByEmail(db: Database.Database, email: string): User | null {
+  const stmt = db.prepare(`
+    SELECT ${USER_COLUMNS}
+    FROM users
+    WHERE email = ? AND deleted_at IS NULL
+  `);
+
+  const row = stmt.get(email) as User | undefined;
+  return row || null;
+}
+
+/**
+ * Find a user by email regardless of soft-delete state. Used for email
+ * uniqueness checks where deleted users still occupy their address.
+ */
+export function findUserByEmailIncludingDeleted(
+  db: Database.Database,
+  email: string
+): User | null {
   const stmt = db.prepare(`
     SELECT ${USER_COLUMNS}
     FROM users
@@ -66,7 +92,7 @@ export function findUserById(db: Database.Database, id: string): User | null {
   const stmt = db.prepare(`
     SELECT ${USER_COLUMNS}
     FROM users
-    WHERE id = ?
+    WHERE id = ? AND deleted_at IS NULL
   `);
 
   const row = stmt.get(id) as User | undefined;
@@ -74,13 +100,14 @@ export function findUserById(db: Database.Database, id: string): User | null {
 }
 
 /**
- * List all users. NOTE: rows include passwordHash — the service layer is
+ * List all active users. NOTE: rows include passwordHash — the service layer is
  * responsible for stripping it before returning anything to the API layer.
  */
 export function listUsers(db: Database.Database): User[] {
   const stmt = db.prepare(`
     SELECT ${USER_COLUMNS}
     FROM users
+    WHERE deleted_at IS NULL
     ORDER BY created_at ASC
   `);
 
@@ -88,17 +115,64 @@ export function listUsers(db: Database.Database): User[] {
 }
 
 /**
- * Count users holding a specific role (e.g. how many admins remain).
+ * Count active users holding a specific role (e.g. how many admins remain).
  */
 export function countUsersByRole(db: Database.Database, role: UserRole): number {
   const stmt = db.prepare(`
     SELECT COUNT(*) as count
     FROM users
-    WHERE role = ?
+    WHERE role = ? AND deleted_at IS NULL
   `);
 
   const result = stmt.get(role) as { count: number };
   return result.count;
+}
+
+/**
+ * Soft-delete a user: mark the row, never physically remove it. Business
+ * history (created issues, comments, audit-log actors) references users via
+ * ON DELETE CASCADE foreign keys, so a hard delete would destroy it.
+ * Returns the updated user or null if the user does not exist / is already
+ * soft-deleted.
+ */
+export function softDeleteUser(db: Database.Database, id: string): User | null {
+  const now = new Date().toISOString();
+
+  const stmt = db.prepare(`
+    UPDATE users
+    SET deleted_at = ?, updated_at = ?
+    WHERE id = ? AND deleted_at IS NULL
+  `);
+
+  const result = stmt.run(now, now, id);
+  if (result.changes === 0) {
+    return null;
+  }
+
+  // Read the row back including the deleted marker
+  const stmtRead = db.prepare(`
+    SELECT ${USER_COLUMNS}
+    FROM users
+    WHERE id = ?
+  `);
+  return (stmtRead.get(id) as User | undefined) ?? null;
+}
+
+/**
+ * Purge a user's personal data as part of deletion, inside the caller's
+ * transaction. Business history (issues they created, comments they wrote,
+ * audit logs about them) is intentionally NOT touched; assignments are
+ * released so the issues become unassigned instead of orphaned.
+ */
+export function purgeDeletedUserData(db: Database.Database, userId: string): void {
+  // Release assigned issues (they stay, unassigned)
+  db.prepare('UPDATE issues SET assignee_id = NULL, updated_at = ? WHERE assignee_id = ?')
+    .run(new Date().toISOString(), userId);
+
+  // Personal data with no historical value to others
+  db.prepare('DELETE FROM project_members WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM notifications WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM saved_views WHERE user_id = ?').run(userId);
 }
 
 /**

@@ -8,6 +8,7 @@
 
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { ROLE_LABELS } from '@/lib/ui/permissions';
 import { MainNav } from './MainNav';
@@ -47,6 +48,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {user ? ROLE_LABELS[user.role] : ''}
             </span>
+            <Link
+              href="/profile"
+              className="rounded-md border border-gray-600 px-3 py-1.5 text-sm font-medium text-gray-200 hover:bg-gray-700"
+              data-testid="profile-link"
+            >
+              Profile
+            </Link>
             <button
               type="button"
               onClick={() => {

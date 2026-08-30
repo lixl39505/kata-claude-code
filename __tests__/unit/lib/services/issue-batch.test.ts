@@ -114,7 +114,8 @@ describe('Issue Batch Operations', () => {
     role: 'MEMBER' as const,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
-  };
+  deletedAt: null,
+};
 
   const mockDb = {} as ReturnType<typeof getDb>;
 

@@ -62,6 +62,7 @@ describe('Issue Audit Logs Database Operations', () => {
         to_role TEXT,
         from_priority TEXT,
         to_priority TEXT,
+        target_user_id TEXT,
         created_at TEXT NOT NULL,
         FOREIGN KEY (issue_id) REFERENCES issues(id),
         FOREIGN KEY (project_id) REFERENCES projects(id),

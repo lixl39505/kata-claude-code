@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BOOTSTRAP_ADMIN_USERNAME } from '@/lib/db/bootstrap';
 
 /**
  * System-level user role.
@@ -21,7 +22,13 @@ export const registerSchema = z.object({
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
-  email: z.string().email('Invalid email format'),
+  // The bootstrap admin signs in with its fixed username; everyone else uses
+  // their email. The alias is resolved to the internal placeholder email by
+  // the auth service (see login()) — here we only accept the shape.
+  email: z.union([
+    z.literal(BOOTSTRAP_ADMIN_USERNAME),
+    z.string().email('Invalid email format'),
+  ]),
   password: z.string().min(1, 'Password is required'),
 });
 

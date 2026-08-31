@@ -69,8 +69,19 @@ describe('Auth Validators', () => {
       expect(result).toEqual(validData);
     });
 
+    it('should accept the bootstrap admin login name', () => {
+      const result = loginSchema.parse({ email: 'admin', password: 'admin123' });
+      expect(result).toEqual({ email: 'admin', password: 'admin123' });
+    });
+
     it('should reject invalid email', () => {
       const invalidData = { ...validData, email: 'not-an-email' };
+
+      expect(() => loginSchema.parse(invalidData)).toThrow(ZodError);
+    });
+
+    it('should reject non-email usernames other than the bootstrap login name', () => {
+      const invalidData = { ...validData, email: 'root' };
 
       expect(() => loginSchema.parse(invalidData)).toThrow(ZodError);
     });

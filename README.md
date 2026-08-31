@@ -18,8 +18,9 @@ apps/issues-nextjs/   # Issue 管理系统应用
     auth/         # 认证逻辑
     audit/        # 审计日志
   __tests__/      # 测试文件
+  specs/        # 项目描述文档（单一事实来源）
+  tasks/        # 任务文档
 packages/             # 跨应用共享包
-specs/                # 项目描述文档（单一事实来源）
 ```
 
 ## 技术栈
@@ -32,7 +33,7 @@ specs/                # 项目描述文档（单一事实来源）
 
 ## 开发约束
 
-⚠️ **重要**: 修改代码前必须阅读 `CLAUDE.md` 和 `specs/architecture.md`
+⚠️ **重要**: 修改代码前必须阅读 `CLAUDE.md` 和 `apps/issues-nextjs/specs/architecture.md`
 
 核心约束：
 - UI 层不得包含业务逻辑
@@ -66,4 +67,4 @@ pnpm start        # 启动生产服务器
 
 ✅ Task 001: 项目脚手架已完成
 
-详见 `tasks/` 目录。
+详见 `apps/issues-nextjs/tasks/` 目录。

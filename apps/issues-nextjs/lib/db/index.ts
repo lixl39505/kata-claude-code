@@ -30,16 +30,26 @@ export function closeDb(): void {
 }
 
 export function initializeDatabase(): void {
-  const database = getDb();
-
-  // Ensure data directory exists
+  // Ensure data directory exists before opening the database file — a fresh
+  // install has no data/ yet and getDb() would fail to create the file
   const dataDir = path.dirname(DB_PATH);
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
   }
 
+  const database = getDb();
+
   // Read and execute schema
-  const schemaPath = path.join(__dirname, 'schema.sql');
+  // __dirname is the real source directory under ts-jest, but is rewritten to
+  // a virtual path in the bundled Next.js server (see migrations/tracking.ts)
+  // — fall back to the project-root layout resolved from process.cwd()
+  const schemaCandidates = [
+    path.join(__dirname, 'schema.sql'),
+    path.join(process.cwd(), 'lib', 'db', 'schema.sql'),
+  ];
+  const schemaPath =
+    schemaCandidates.find((candidate) => fs.existsSync(candidate)) ??
+    schemaCandidates[schemaCandidates.length - 1];
   if (fs.existsSync(schemaPath)) {
     const schema = fs.readFileSync(schemaPath, 'utf-8');
     database.exec(schema);

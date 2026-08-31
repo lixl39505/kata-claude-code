@@ -10,6 +10,7 @@ import path from 'path';
 import { getDb } from '../index';
 import {
   getMigrationFiles,
+  getMigrationsDir,
   extractVersion,
   hasMigrationBeenApplied,
   recordMigration,
@@ -21,6 +22,7 @@ export interface MigrationResult {
   success: boolean;
   error?: string;
   appliedAt?: string;
+  skipped?: boolean;
 }
 
 export interface RunMigrationsResult {
@@ -67,6 +69,7 @@ function executeMigration(
     return {
       version,
       success: true,
+      skipped: true,
       appliedAt: new Date().toISOString(), // Already applied, skip
     };
   }
@@ -178,12 +181,8 @@ export function runMigrations(): RunMigrationsResult {
       };
     }
 
-    // Get migrations directory
-    const currentDir = __dirname;
-    const migrationsDir =
-      path.basename(currentDir) === 'migrations'
-        ? currentDir
-        : path.join(path.dirname(currentDir), 'migrations');
+    // Get migrations directory (resolved the same way as the file listing)
+    const migrationsDir = getMigrationsDir();
 
     // Execute migrations
     const executed: MigrationResult[] = [];
@@ -194,8 +193,7 @@ export function runMigrations(): RunMigrationsResult {
       const result = executeMigration(version, migrationsDir);
 
       if (result.success) {
-        if (result.error) {
-          // Already applied
+        if (result.skipped) {
           skipped++;
         } else {
           executed.push(result);

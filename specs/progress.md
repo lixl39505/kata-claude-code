@@ -56,9 +56,11 @@
 
 - 仓库 monorepo 化（pnpm workspace）: 应用整体迁移至 apps/issues-nextjs（app / components / lib / __tests__ / instrumentation / 各配置原样随迁; DB 路径与迁移、测试均基于应用根 cwd 解析, 行为不变）; 根 pnpm-workspace.yaml 声明 apps/* 与 packages/* 两个 workspace 目录; 根 package.json 仅保留 workspace 分发脚本（dev/build/start 定向 issues-nextjs, lint/typecheck/test 递归全部包）; pnpm 严格依赖解析下显式声明被直接引用的依赖（@next/eslint-plugin-next / @typescript-eslint/eslint-plugin / @typescript-eslint/parser / @jest/globals）; 移除过期 package-lock.json; next dev 管理的 agent-rules block 迁移至 apps/issues-nextjs/CLAUDE.md; CLAUDE.md / README / architecture 路径约定同步更新
 
+- 迁移与 schema 打包环境路径修复: Next.js 打包服务端（Turbopack dev/prod）将 __dirname 改写为虚拟根（/ROOT/...）, 迁移文件发现失效导致 /api/health migrations 检查误报 error、全新安装 schema.sql 被静默跳过、data 目录未建先开库导致全新安装启动崩溃; getMigrationsDir 重构为候选目录解析（源码 __dirname → process.cwd() 项目根, 按实际含 .sql 文件判定, resolveMigrationsDir 导出可测）; runner 复用同一解析并修正 executed/skipped 计数（已应用迁移被误计为 executed 的死分支）; initializeDatabase 先建 data 目录再打开数据库文件; 打包环境全新库端到端验证通过（health ok + schema/13 条迁移/bootstrap admin 落库 + admin/admin123 登录成功）
+
 ## 当前任务
 
-- 仓库 monorepo 化（pnpm workspace）- 已完成
+- 迁移与 schema 打包环境路径修复 - 已完成
 
 ## 近期待办候选
 

@@ -173,6 +173,37 @@ describe('Migration Runner Integration', () => {
       expect(versions).toEqual(sortedVersions);
     });
 
+    it('should count already applied migrations as skipped, not executed', () => {
+      // Import after mock is set up
+      const { runMigrations } = require('@/lib/db/migrations/runner');
+      const {
+        getMigrationFiles,
+        initializeMigrationTracking,
+      } = require('@/lib/db/migrations/tracking');
+
+      // Create basic schema tables
+      applyBaseSchema(testDb!);
+
+      // Initialize migration tracking table
+      initializeMigrationTracking();
+
+      const total = getMigrationFiles().length;
+      expect(total).toBeGreaterThan(0);
+
+      // First run executes pending migrations (baseline-seeded ones skip)
+      const firstRun = runMigrations();
+      expect(firstRun.success).toBe(true);
+      expect(firstRun.executed.length).toBeGreaterThan(0);
+      expect(firstRun.skipped).toBeGreaterThan(0);
+
+      // Second run executes nothing — every migration counts as skipped
+      const secondRun = runMigrations();
+      expect(secondRun.success).toBe(true);
+      expect(secondRun.failed).toHaveLength(0);
+      expect(secondRun.executed).toHaveLength(0);
+      expect(secondRun.skipped).toBe(total);
+    });
+
     it('should record migration timestamps', () => {
       // Import after mock is set up
       const { runMigrations } = require('@/lib/db/migrations/runner');

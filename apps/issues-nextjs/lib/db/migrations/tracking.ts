@@ -21,22 +21,48 @@ export interface MigrationStatus {
 }
 
 /**
+ * Candidate directories that may contain the migration SQL files, in order.
+ *
+ * Under ts-jest, __dirname is the real source migrations directory. In the
+ * bundled Next.js server (dev and production), __dirname is rewritten to a
+ * virtual root (e.g. /ROOT/...) that does not exist on disk, so the project
+ * root layout resolved from process.cwd() is used as fallback — the same
+ * convention as DB_PATH in lib/db/index.ts.
+ */
+function migrationsDirCandidates(): string[] {
+  return [
+    __dirname,
+    path.join(process.cwd(), 'lib', 'db', 'migrations'),
+  ];
+}
+
+function hasMigrationSqlFiles(dir: string): boolean {
+  try {
+    return fs.readdirSync(dir).some((file) => file.endsWith('.sql'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Pick the first candidate directory that actually contains migration SQL
+ * files. When none does, return the last candidate so callers operate on the
+ * canonical location and surface a meaningful error instead of a bundle path.
+ */
+export function resolveMigrationsDir(candidates: string[]): string {
+  for (const dir of candidates) {
+    if (hasMigrationSqlFiles(dir)) {
+      return dir;
+    }
+  }
+  return candidates[candidates.length - 1];
+}
+
+/**
  * Get the migrations directory path
  */
-function getMigrationsDir(): string {
-  // In development/test, __dirname might be .../lib/db/migrations
-  // In production builds, it might be different
-  // Use an absolute path relative to this file
-  const currentDir = __dirname;
-  const parentDir = path.dirname(currentDir);
-
-  // Check if we're already in the migrations directory
-  if (path.basename(currentDir) === 'migrations') {
-    return currentDir;
-  }
-
-  // Otherwise, assume we're in lib/db and migrations is a subdirectory
-  return path.join(parentDir, 'migrations');
+export function getMigrationsDir(): string {
+  return resolveMigrationsDir(migrationsDirCandidates());
 }
 
 /**

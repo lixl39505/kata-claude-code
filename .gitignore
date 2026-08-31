@@ -1,5 +1,5 @@
 # dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.js
 
@@ -7,7 +7,7 @@
 /coverage
 
 # next.js
-/.next/
+.next/
 /out/
 
 # production
@@ -33,10 +33,11 @@ yarn-error.log*
 next-env.d.ts
 
 # database
-/data
+apps/*/data
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
 
 # claude code local settings
 .claude/settings.local.json
+.claude/skills

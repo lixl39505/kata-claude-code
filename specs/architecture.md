@@ -5,6 +5,7 @@
 ## 系统形态
 
 - 单体应用
+- 仓库为 pnpm monorepo（workspace 含 `apps/*` 与 `packages/*`）, 应用位于 `apps/issues-nextjs`, 下文应用内路径均相对该目录
 - 单组织
 - 单数据库（SQLite）
 - 不拆分微服务
@@ -32,7 +33,7 @@
 
 ## 分层结构
 
-目录结构必须包含：
+目录结构必须包含（均位于 `apps/issues-nextjs/` 下）：
 
 ```bash
 /app
@@ -392,7 +393,7 @@ Project 成员关系（project_members.role）：
 
 ## 系统初始化（bootstrap admin）
 
-- 启动钩子：根目录 `instrumentation.ts` 的 `register()`（Next.js instrumentation, 服务就绪前执行一次）→ `initializeDatabase()`（schema + 待执行迁移）→ `ensureBootstrapAdmin()`
+- 启动钩子：`apps/issues-nextjs/instrumentation.ts` 的 `register()`（Next.js instrumentation, 服务就绪前执行一次）→ `initializeDatabase()`（schema + 待执行迁移）→ `ensureBootstrapAdmin()`
 - 这同时是"应用启动时自动执行待执行的迁移"架构声明的实际接线点
 - bootstrap admin 种子为代码级（非 SQL migration）：初始密码必须经 scrypt hash, SQL 无法完成
 - 固定常量标识：`BOOTSTRAP_ADMIN_EMAIL = 'admin@system.internal'`（内部占位 email, 满足 users.email NOT NULL/UNIQUE）+ 登录名 `admin`; 不新增数据库字段（isSuperAdmin 等）

@@ -4,17 +4,22 @@
 
 ## 项目结构
 
+pnpm monorepo, workspace 包含 `apps/*` 与 `packages/*`：
+
 ```
-app/
-  api/          # API 路由层
-lib/
-  db/           # 数据库访问层
-  services/     # 业务逻辑层
-  validators/   # Zod 输入校验
-  errors/       # 统一错误模型
-  auth/         # 认证逻辑
-  audit/        # 审计日志
-__tests__/      # 测试文件
+apps/issues-nextjs/   # Issue 管理系统应用
+  app/          # API 路由层与前端路由
+  components/   # React 组件
+  lib/
+    db/           # 数据库访问层
+    services/     # 业务逻辑层
+    validators/   # Zod 输入校验
+    errors/       # 统一错误模型
+    auth/         # 认证逻辑
+    audit/        # 审计日志
+  __tests__/      # 测试文件
+packages/             # 跨应用共享包
+specs/                # 项目描述文档（单一事实来源）
 ```
 
 ## 技术栈
@@ -41,18 +46,20 @@ __tests__/      # 测试文件
 所有代码必须通过：
 
 ```bash
-npm run lint       # ESLint 检查
-npm run typecheck  # TypeScript 类型检查
-npm run test       # Jest 测试
+pnpm lint       # ESLint 检查
+pnpm typecheck  # TypeScript 类型检查
+pnpm test       # Jest 测试
 ```
+
+以上命令在仓库根目录执行, 经 pnpm workspace 分发到各应用。
 
 ## 开发命令
 
 ```bash
-npm install        # 安装依赖
-npm run dev        # 启动开发服务器
-npm run build      # 构建生产版本
-npm run start      # 启动生产服务器
+pnpm install      # 安装依赖
+pnpm dev          # 启动开发服务器
+pnpm build        # 构建生产版本
+pnpm start        # 启动生产服务器
 ```
 
 ## 项目状态

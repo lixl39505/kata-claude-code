@@ -54,9 +54,11 @@
 - Issue priority 全链路与需求定义收敛（task-043-issue-priority-and-requirements-alignment, 关闭 Task 041 审计 F-001 MEDIUM / F-002・F-004・F-005・F-008 LOW）: migration 012（issues.priority NOT NULL 默认 MEDIUM・历史数据回填・审计表重建增加 from_priority/to_priority + ISSUE_PRIORITY_CHANGED）; issuePrioritySchema 唯一枚举来源; 创建可设置 priority（缺省 MEDIUM）; PATCH /api/issues/:id/priority（ADMIN 任意 / MEMBER 所属 Project / VIEWER 拒绝, 乐观锁, 真实变化才写审计）; 列表 priority 筛选 + 业务权重排序（CASE 权重 + updatedAt DESC 次级稳定排序, 非字典序）; 前端创建下拉 / 详情就地修改（CONFLICT 共享 banner）/ 列表 Badge・筛选・排序 URL 同步 / Saved View 保存恢复 priority 状态; requirements 正式定义 priority・reporter 收敛为 createdById・补 Notification / Preset View / Saved View / Dashboard 功能章节・Scope 措辞对齐; 清理测试 displayName 残留
 - 用户生命周期与 Profile 补全（task-045-user-administration-and-profile）: 根目录 instrumentation.ts 启动钩子（initializeDatabase + ensureBootstrapAdmin, 顺带接线"启动自动迁移"）; bootstrap 系统管理员 admin/admin123（scrypt hash 存储・幂等种子不重置已改密码・登录别名 admin・UI 展示 admin 不暴露占位 email・不可删除不可降级）; migration 013（users.deleted_at 软删除 + 审计表 USER_CREATED/USER_DELETED/USER_PASSWORD_RESET/USER_PASSWORD_CHANGED 动作与 target_user_id 列）; ADMIN 用户管理（POST /api/users 创建・DELETE /api/users/:id 软删除（历史 Issue/评论/审计保留, 指派解除, 个人数据清理, 单事务）・POST /api/users/:id/reset-password（bootstrap admin 密码仅本人可改）; UserAdmin UI 扩展 System Admin 标识・创建表单・删除确认・重置密码对话框）; Profile 页 /profile（基本信息・我的项目（显式 membership, ADMIN 不越界）・分配给我的 Issues（复用 assignee 筛选 + View all）・@我的评论（复用 Notification 数据源过滤 MENTION）・修改自己的密码 PATCH /api/me/password（旧密码校验・新旧相同拒绝・session 保持））; AppShell 全角色 Profile 入口; 密码审计仅记录 actor/target/action/timestamp
 
+- 仓库 monorepo 化（pnpm workspace）: 应用整体迁移至 apps/issues-nextjs（app / components / lib / __tests__ / instrumentation / 各配置原样随迁; DB 路径与迁移、测试均基于应用根 cwd 解析, 行为不变）; 根 pnpm-workspace.yaml 声明 apps/* 与 packages/* 两个 workspace 目录; 根 package.json 仅保留 workspace 分发脚本（dev/build/start 定向 issues-nextjs, lint/typecheck/test 递归全部包）; pnpm 严格依赖解析下显式声明被直接引用的依赖（@next/eslint-plugin-next / @typescript-eslint/eslint-plugin / @typescript-eslint/parser / @jest/globals）; 移除过期 package-lock.json; next dev 管理的 agent-rules block 迁移至 apps/issues-nextjs/CLAUDE.md; CLAUDE.md / README / architecture 路径约定同步更新
+
 ## 当前任务
 
-- 用户生命周期与 Profile 补全（task-045-user-administration-and-profile）- 已完成
+- 仓库 monorepo 化（pnpm workspace）- 已完成
 
 ## 近期待办候选
 

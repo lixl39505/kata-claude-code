@@ -2,40 +2,13 @@
   "name": "kata-claude-code",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@11.20.0",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
-    "test": "jest"
-  },
-  "dependencies": {
-    "better-sqlite3": "^11.8.1",
-    "iron-session": "^8.0.4",
-    "next": "^16.2.2",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "zod": "^4.3.6"
-  },
-  "devDependencies": {
-    "@tailwindcss/postcss": "^4.2.2",
-    "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/react": "^16.3.2",
-    "@testing-library/user-event": "^14.6.1",
-    "@types/better-sqlite3": "^7.6.12",
-    "@types/jest": "^30.0.0",
-    "@types/node": "^22.19.15",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "autoprefixer": "^10.4.20",
-    "eslint": "^10.1.0",
-    "eslint-config-next": "^16.2.2",
-    "jest": "^30.3.0",
-    "jest-environment-jsdom": "^30.3.0",
-    "postcss": "^8",
-    "tailwindcss": "^4.2.2",
-    "ts-jest": "^29.4.9",
-    "typescript": "^6.0.2"
+    "dev": "pnpm --filter issues-nextjs dev",
+    "build": "pnpm --filter issues-nextjs build",
+    "start": "pnpm --filter issues-nextjs start",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
   }
 }

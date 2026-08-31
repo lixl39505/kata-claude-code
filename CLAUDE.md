@@ -1,11 +1,18 @@
 # Claude Code
 
+仓库为 pnpm monorepo, 由 workspace 统一管理。
+
 ## 目录结构
 
+- `apps`: 应用目录
+    - `apps/issues-nextjs`: Issue 管理系统应用（Next.js 单体应用）
+        - `app`: 用于存放路由和前端代码
+        - `lib`: 用于存放后端服务代码
+        - `__tests__`: 用于存放测试代码
+- `packages`: 包目录（跨应用共享代码）
 - `specs`: 存放项目描述文档, 作为单一事实来源
-- `app`: 用于存放路由和前端代码
-- `lib`: 用于存放后端服务代码
-- `__tests__`: 用于存放测试代码
+
+路径约定：下文与 specs 中提及的 `app` / `lib` / `__tests__` 等应用内路径, 均相对于 `apps/issues-nextjs/`。
 
 ## 前置要求
 
@@ -27,13 +34,3 @@
   - lint
   - typecheck
   - test
-
-<!-- BEGIN:nextjs-agent-rules -->
-
-# This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->

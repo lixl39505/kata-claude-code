@@ -33,7 +33,7 @@ packages/             # 跨应用共享包
 
 ## 开发约束
 
-⚠️ **重要**: 修改代码前必须阅读 `CLAUDE.md` 和 `apps/issues-nextjs/specs/architecture.md`
+⚠️ **重要**: 修改代码前必须阅读根目录 `AGENTS.md`、本目录 `AGENTS.md` 和 `specs/architecture.md`
 
 核心约束：
 - UI 层不得包含业务逻辑

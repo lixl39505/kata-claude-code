@@ -1,6 +1,6 @@
-# Claude Code
+# apps/issues-nextjs
 
-本文件为 `apps/issues-nextjs` 应用级约定, 文内路径均相对于本目录。仓库级结构与通用质量控制见根目录 `CLAUDE.md`。
+本文件为 `apps/issues-nextjs` 应用级约定, 文内路径均相对于本目录。仓库级结构与通用质量控制见根目录 `AGENTS.md`。
 
 ## 目录结构
 

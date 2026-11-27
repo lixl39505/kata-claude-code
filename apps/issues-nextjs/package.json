@@ -11,7 +11,7 @@
     "test": "jest"
   },
   "dependencies": {
-    "better-sqlite3": "^11.8.1",
+    "better-sqlite3": "^13.2.0",
     "iron-session": "^8.0.4",
     "next": "^16.2.2",
     "react": "^19.2.4",

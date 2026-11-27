@@ -21,7 +21,7 @@
 - **ESLint**: 10.x (flat config with @next/eslint-plugin-next)
 - **Tailwind CSS**: 4.x (CSS-first configuration)
 - **Zod**: 4.x
-- **SQLite** (via better-sqlite3): 11.x
+- **SQLite** (via better-sqlite3): 13.x
 
 要求:
 

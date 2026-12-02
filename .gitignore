@@ -41,3 +41,6 @@ apps/*/data
 # claude code local settings
 .claude/settings.local.json
 .claude/skills
+
+# agent 临时文件（handoff 文档、探索笔记等）
+/tmp/

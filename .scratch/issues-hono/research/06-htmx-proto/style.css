@@ -1,0 +1,63 @@
+/* ⚠️ PROTOTYPE css — throwaway (ticket 06). Demonstrates reference/css.md layering. */
+@layer reset, theme, base, components, features;
+
+@layer theme {
+  :root {
+    --bg: light-dark(oklch(0.98 0.01 90), oklch(0.2 0.01 260));
+    --fg: light-dark(oklch(0.2 0.02 260), oklch(0.95 0.01 90));
+    --accent: oklch(0.55 0.18 255);
+    --open: oklch(0.6 0.15 150);
+    --closed: oklch(0.55 0.1 30);
+    --line: color-mix(in oklch, var(--fg), transparent 85%);
+  }
+}
+
+@layer base {
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  a { color: var(--accent); text-decoration: none; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); }
+}
+
+@layer components {
+  header { display: flex; gap: 1.5rem; padding: 0.7rem 1.2rem; border-bottom: 1px solid var(--line); }
+  .logo { font-weight: 700; }
+  main { max-width: 60rem; margin: 1.2rem auto; padding: 0 1rem; }
+  .views { display: flex; gap: 0.4rem; margin-bottom: 0.8rem; }
+  .views a, .pager a { padding: 0.25rem 0.7rem; border: 1px solid var(--line); border-radius: 99px; }
+  .views a.cur { background: var(--accent); color: white; border-color: var(--accent); }
+  .pager { display: flex; gap: 0.3rem; margin-top: 0.6rem; }
+  .pager a.cur { background: var(--accent); color: white; }
+  .pill { padding: 0.1rem 0.55rem; border-radius: 99px; font-size: 0.8rem; font-weight: 600; }
+  .pill.open { color: var(--open); border: 1px solid var(--open); }
+  .pill.closed { color: var(--closed); border: 1px solid var(--closed); }
+  .pri { font-size: 0.8rem; font-weight: 700; }
+  .pri-URGENT { color: oklch(0.55 0.22 25); }
+  .pri-HIGH { color: oklch(0.6 0.17 45); }
+  .pri-MEDIUM { color: oklch(0.55 0.12 130); }
+  .pri-LOW { color: oklch(0.55 0.08 230); }
+  .comment { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.9rem; margin-block: 0.5rem; scroll-margin-top: 3rem; }
+  .empty { text-align: center; color: color-mix(in oklch, var(--fg), transparent 50%); padding: 2rem; }
+  .toast { background: oklch(0.6 0.15 150 / 0.15); border: 1px solid var(--open); color: var(--fg); padding: 0.45rem 0.9rem; border-radius: 8px; margin-bottom: 0.6rem; animation: fade 3s forwards; }
+  @keyframes fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+}
+
+@layer features {
+  form#filters { display: flex; gap: 0.6rem; align-items: center; margin-block: 0.8rem 0.4rem; }
+  .fl { font-weight: 600; color: color-mix(in oklch, var(--fg), transparent 35%); }
+  /* 批量工具栏：与表格的从属关系 —— 表头的延续条，操作靠右 */
+  .batch { display: flex; gap: 0.6rem; justify-content: flex-end; align-items: center; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; background: color-mix(in oklch, var(--fg), transparent 96%); }
+  .batch select, .batch button { font-size: 0.9rem; }
+  select, button { font: inherit; padding: 0.3rem 0.7rem; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  /* htmx 请求中的反馈 */
+  .htmx-request table { opacity: 0.55; }
+  /* 批量勾选行高亮 — :has() 无 JS */
+  tr:has(input:checked) { background: color-mix(in oklch, var(--accent), transparent 88%); }
+  /* MPA 锚点跳转（通知 → 评论）平滑过渡 */
+  @view-transition { navigation: auto; }
+  :target { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+}

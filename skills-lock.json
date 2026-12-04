@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "skills": {
+    "node-crypto": {
+      "source": "jasnell/node-skills",
+      "sourceType": "github",
+      "skillPath": "skills/node-crypto/SKILL.md",
+      "computedHash": "e96049c22e9d54d582ef974aaccd03684db8024a74c19b73ad021675670deebc"
+    },
+    "node-experimental-check": {
+      "source": "jasnell/node-skills",
+      "sourceType": "github",
+      "skillPath": "skills/node-experimental-check/SKILL.md",
+      "computedHash": "dc18ef990b2b72f89bc4b271aa867f0a9f9829e801fcf514573053126e3e2bd5"
+    },
+    "node-modules-loading": {
+      "source": "jasnell/node-skills",
+      "sourceType": "github",
+      "skillPath": "skills/node-modules-loading/SKILL.md",
+      "computedHash": "04686c49472698bef4023e198d9ab88527c2c9b0c00ac3110139a3f96a30105a"
+    },
+    "node-networking": {
+      "source": "jasnell/node-skills",
+      "sourceType": "github",
+      "skillPath": "skills/node-networking/SKILL.md",
+      "computedHash": "7a7dfb52f98b9f4085971333e6d140fa84c7a44476c0fba72e3b01a965c282c2"
+    },
+    "node-sqlite": {
+      "source": "jasnell/node-skills",
+      "sourceType": "github",
+      "skillPath": "skills/node-sqlite/SKILL.md",
+      "computedHash": "9bcebd497f17b284ff526a95b6d5ee5c1563c2b8484d21a697e0437472e40016"
+    },
+    "node-test-runner": {
+      "source": "jasnell/node-skills",
+      "sourceType": "github",
+      "skillPath": "skills/node-test-runner/SKILL.md",
+      "computedHash": "0aba56e5d067035efee25b22b2af90920bc3860bef22b30fdbffc6a3308a3aea"
+    },
+    "node-utilities": {
+      "source": "jasnell/node-skills",
+      "sourceType": "github",
+      "skillPath": "skills/node-utilities/SKILL.md",
+      "computedHash": "ff7ca8349105797d572376812e5b78b7daad3b3cc1314b39a271d78a5733eeca"
+    }
+  }
+}

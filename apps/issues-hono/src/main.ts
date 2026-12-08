@@ -10,5 +10,5 @@ migrate(db)
 await ensureBootstrapAdmin(db)
 
 const port = Number(process.env.PORT ?? 3000)
-serve({ fetch: createApp().fetch, port })
+serve({ fetch: createApp(db).fetch, port })
 console.log(`issues-hono listening on http://localhost:${port}`)

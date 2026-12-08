@@ -1,4 +1,36 @@
+import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
+import { AppError, ERROR_STATUS, errorBody } from '../lib/errors.ts'
+import { authRoutes } from './auth.ts'
+import { meRoutes } from './me.ts'
+import { userRoutes } from './users.ts'
+import type { ApiEnv } from './types.ts'
 
-/** JSON 子应用：逐一实现 docs/api-contract.md，挂载于 /api/v1（docs/architecture.md §4） */
-export const apiApp = new Hono()
+/** JSON 子应用：挂载于 /api/v1, 实现docs/api-contract.md；错误统一走 7 错误码信封 */
+export function createApiApp(db: NodeSQLiteDatabase) {
+  const api = new Hono<ApiEnv>()
+
+  api.use(async (c, next) => {
+    c.set('requestId', randomUUID())
+    await next()
+  })
+
+  api.onError((error, c) => {
+    const requestId = c.get('requestId')
+    if (error instanceof AppError) {
+      return c.json(
+        errorBody(error.code, error.message, error.details, requestId),
+        ERROR_STATUS[error.code] as ContentfulStatusCode,
+      )
+    }
+    console.error(error)
+    return c.json(errorBody('INTERNAL', '内部错误', undefined, requestId), 500)
+  })
+
+  api.route('/', authRoutes(db))
+  api.route('/', userRoutes(db))
+  api.route('/', meRoutes(db))
+  return api
+}

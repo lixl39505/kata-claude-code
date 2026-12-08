@@ -1,0 +1,7 @@
+@layer reset, theme, base, components, features, utilities;
+
+@import './reset.css' layer(reset);
+@import './theme.css' layer(theme);
+@import './base.css' layer(base);
+
+/* components / features / utilities 按需新增文件后在此以 layer() 导入 */

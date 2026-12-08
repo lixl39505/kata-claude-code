@@ -18,14 +18,38 @@ import {
   listProjects,
   removeMember,
 } from '../services/projects.ts'
+import {
+  batchIssues,
+  createIssue,
+  deleteIssue,
+  getIssue,
+  listIssues,
+  patchIssue,
+  type BatchPatch,
+  type SortField,
+} from '../services/issues.ts'
 import { AppError, ERROR_STATUS } from '../lib/errors.ts'
 import { SESSION_COOKIE, sessionCookieOptions } from '../lib/cookies.ts'
-import { ChangePasswordInput, CreateProjectInput, CreateUserInput, LoginInput, ResetPasswordInput, RoleChangeInput, validationDetails } from '../lib/schemas.ts'
+import {
+  ChangePasswordInput,
+  CloseReason,
+  CreateIssueInput,
+  CreateProjectInput,
+  CreateUserInput,
+  IssueEditInput,
+  LoginInput,
+  Priority,
+  ResetPasswordInput,
+  RoleChangeInput,
+  normalizeIssueState,
+  validationDetails,
+} from '../lib/schemas.ts'
 import { Layout } from './layout.ts'
 import { loginPage } from './pages/login.ts'
 import { profilePage } from './pages/profile.ts'
 import { projectDetailPage, projectsPage } from './pages/projects.ts'
 import { usersPage } from './pages/users.ts'
+import { filtersFromQuery, issueDetailPage, issueRegion, issuesPage, newIssuePage } from './pages/issues.ts'
 
 /** htmx 服务端渲染子应用（docs/architecture.md §3–§4）：只认会话 cookie, 表单服务端校验 */
 export function createUiApp(db: NodeSQLiteDatabase) {
@@ -195,6 +219,266 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     } catch (error) {
       if (error instanceof AppError && error.code === 'NOT_FOUND') return renderProjectNotFound(c, error)
       return renderAppError(c, error, (banner) => renderProjectDetail(c, projectId, banner))
+    }
+  })
+
+  // ---- Issues（roadmap M3 UI：htmx 单一交换区全套）----
+
+  const ISSUE_SORTS: SortField[] = ['number', 'created_at', 'updated_at', 'priority']
+
+  /** 服务端钳制分页（§6 模式 3）+ 查询参数归一化; URL 为唯一事实来源（§6 模式 2） */
+  function listQueryFrom(c: Context<UiEnv, string>) {
+    const params = new URL(c.req.url).searchParams
+    const sortRaw = params.get('sort') ?? 'number'
+    const orderRaw = params.get('order') ?? 'asc'
+    const stateRaw = params.get('state')
+    const pageRaw = Number(params.get('page'))
+    const perPageRaw = Number(params.get('per_page'))
+    const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1
+    const perPage = Number.isInteger(perPageRaw) && perPageRaw >= 1 ? Math.min(perPageRaw, 100) : 20
+    return {
+      project: params.get('project') ?? undefined,
+      state:
+        stateRaw === 'open' || stateRaw === 'OPEN'
+          ? ('OPEN' as const)
+          : stateRaw === 'closed' || stateRaw === 'CLOSED'
+            ? ('CLOSED' as const)
+            : undefined,
+      assignee: params.get('assignee') ?? undefined,
+      priority: params.get('priority') ?? undefined,
+      sort: (ISSUE_SORTS as string[]).includes(sortRaw) ? (sortRaw as SortField) : ('number' as SortField),
+      order: orderRaw === 'desc' ? ('desc' as const) : ('asc' as const),
+      page,
+      perPage,
+    }
+  }
+
+  /** 片段 vs 整页（§6 模式 4）：HX-Request + HX-Target 判定, URL 保持干净 */
+  function isRegionRequest(c: Context<UiEnv, string>): boolean {
+    return c.req.header('HX-Request') === 'true' && c.req.header('HX-Target') === 'issue-region'
+  }
+
+  async function issueListData(c: Context<UiEnv, string>, banner?: { notice?: string; error?: string }) {
+    const query = listQueryFrom(c)
+    const user = c.get('user')
+    const fetchPage = (page: number) =>
+      listIssues(db, user, filtersFromQuery(query, user.id), query.sort, query.order, {
+        page,
+        perPage: query.perPage,
+        offset: (page - 1) * query.perPage,
+      })
+    let { items, total } = await fetchPage(query.page)
+    // 服务端钳制页码上界（§6 模式 3：数据变更使总页数缩小时防落空页）
+    const pages = Math.max(1, Math.ceil(total / query.perPage))
+    if (query.page > pages) {
+      query.page = pages
+      ;({ items, total } = await fetchPage(pages))
+    }
+    const projects = (await listProjects(db, user, { page: 1, perPage, offset: 0 }, 'all')).items
+    return { user, items, total, query, projects, notice: banner?.notice, error: banner?.error }
+  }
+
+  app.get('/issues', requireSession, async (c) => {
+    const data = await issueListData(c)
+    if (isRegionRequest(c)) return c.html(issueRegion(data))
+    return c.html(issuesPage(data))
+  })
+
+  /** 批量结果回到当前查询状态（§6 模式 2：从 HX-Current-URL 恢复） */
+  app.post('/issues/batch', requireSession, async (c) => {
+    const user = c.get('user')
+    const form = await c.req.parseBody({ all: true })
+    const rawIds = form['ids']
+    const ids = (Array.isArray(rawIds) ? rawIds : rawIds === undefined ? [] : [rawIds])
+      .map((value) => Number(value))
+      .filter((value) => Number.isInteger(value) && value >= 1)
+    const actionRaw = form['action']
+    const action = Array.isArray(actionRaw) ? String(actionRaw[0]) : String(actionRaw ?? '')
+    const patchTable: Record<string, BatchPatch> = {
+      close: { state: 'CLOSED' },
+      reopen: { state: 'OPEN' },
+      'assign-me': { assignee: 'me' },
+      unassign: { assignee: null },
+    }
+    const patch = patchTable[action]
+    let notice: string
+    try {
+      if (!patch) notice = `未知批量操作: ${action}`
+      else if (ids.length === 0) notice = '未选择任何 Issue'
+      else {
+        const results = await batchIssues(db, user, ids, patch)
+        const failed = results.filter((item) => !item.ok)
+        notice =
+          `批量操作完成：成功 ${results.length - failed.length} 条` +
+          (failed.length > 0
+            ? `，失败 ${failed.length} 条（${failed.map((item) => `#${item.number} ${item.error.code}`).join('、')}）`
+            : '')
+      }
+    } catch (error) {
+      // 批量整体拒绝（如 VIEWER 403）→ 横幅回显, 状态码按信封映射
+      if (!(error instanceof AppError)) throw error
+      c.status(ERROR_STATUS[error.code] as StatusCode)
+      if (isRegionRequest(c)) return c.html(issueRegion(await issueListData(c, { error: error.message })))
+      return renderForbidden(c, error.message)
+    }
+    if (isRegionRequest(c)) return c.html(issueRegion(await issueListData(c, { notice })))
+    return c.redirect('/issues')
+  })
+
+  /** VIEWER 只读, 不提供创建入口 */
+  function renderForbidden(c: Context<UiEnv, string>, message: string): Response | Promise<Response> {
+    c.status(403)
+    return c.html(Layout({ title: '无权访问', user: c.get('user'), children: html`<main class="page"><p class="alert" role="alert">${message}</p></main>` }))
+  }
+
+  app.get('/issues/new', requireSession, async (c) => {
+    const user = c.get('user')
+    if (user.role === 'VIEWER') return renderForbidden(c, 'VIEWER 不可创建 Issue。')
+    const projects = (await listProjects(db, user, { page: 1, perPage, offset: 0 }, false)).items
+    const selected = projects.find((project) => project.id === c.req.query('project')) ?? null
+    const members = selected
+      ? (await listMembers(db, user, selected.id, { page: 1, perPage, offset: 0 })).items.map((entry) => entry.user)
+      : []
+    return c.html(newIssuePage({ user, projects, selectedProject: selected, members }))
+  })
+
+  app.post('/issues', requireSession, async (c) => {
+    const user = c.get('user')
+    const form = await c.req.parseBody()
+    const values = { title: String(form.title ?? ''), body: String(form.body ?? ''), priority: String(form.priority ?? 'MEDIUM') }
+    try {
+      const assignee = String(form.assignee ?? '')
+      const parsed = CreateIssueInput({
+        project: String(form.project ?? ''),
+        title: values.title,
+        body: values.body,
+        priority: values.priority,
+        ...(assignee !== '' ? { assignee } : {}),
+      })
+      if (parsed instanceof ArkErrors) throw new AppError('VALIDATION_ERROR', '输入不合法', validationDetails(parsed))
+      const detail = await createIssue(db, user, {
+        projectId: parsed.project,
+        title: parsed.title,
+        body: parsed.body,
+        priority: parsed.priority ?? 'MEDIUM',
+        assignee: parsed.assignee ?? null,
+      })
+      return c.redirect(`/issues/${detail.issue.number}`)
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      const projects = (await listProjects(db, user, { page: 1, perPage, offset: 0 }, false)).items
+      c.status(ERROR_STATUS[error.code] as StatusCode)
+      return c.html(
+        newIssuePage({
+          user,
+          projects,
+          selectedProject: projects.find((project) => project.id === String(form.project)) ?? null,
+          members: [],
+          values,
+          error: error.message,
+        }),
+      )
+    }
+  })
+
+  async function renderIssueDetail(c: Context<UiEnv, string>, number: number, banner?: { error?: string; notice?: string }) {
+    const detail = await getIssue(db, c.get('user'), number)
+    const members = (await listMembers(db, c.get('user'), detail.project.id, { page: 1, perPage, offset: 0 })).items.map(
+      (entry) => entry.user,
+    )
+    return c.html(issueDetailPage({ user: c.get('user'), detail, members, error: banner?.error, notice: banner?.notice }))
+  }
+
+  function renderIssueNotFound(c: Context<UiEnv, string>, error: unknown): Response | Promise<Response> {
+    if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error
+    c.status(404)
+    return c.html(
+      Layout({
+        title: 'Issue 不存在',
+        user: c.get('user'),
+        children: html`<main class="page"><p class="alert" role="alert">Issue 不存在或无权访问。</p></main>`,
+      }),
+    )
+  }
+
+  app.get('/issues/:number', requireSession, async (c) => {
+    try {
+      return await renderIssueDetail(c, Number(c.req.param('number')))
+    } catch (error) {
+      return renderIssueNotFound(c, error)
+    }
+  })
+
+  app.post('/issues/:number/state', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const form = await c.req.parseBody()
+    try {
+      const stateRaw = String(form.state ?? '')
+      let closeReason: CloseReason | undefined
+      if (stateRaw.toUpperCase() === 'CLOSED' && form.closeReason !== undefined) {
+        const parsedReason = CloseReason(String(form.closeReason))
+        if (parsedReason instanceof ArkErrors) {
+          throw new AppError('VALIDATION_ERROR', '关闭原因不合法', validationDetails(parsedReason))
+        }
+        closeReason = parsedReason
+      }
+      await patchIssue(db, c.get('user'), number, { state: normalizeIssueState(stateRaw as 'OPEN' | 'CLOSED'), ...(closeReason !== undefined ? { closeReason } : {}) })
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
+  app.post('/issues/:number/assign', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const form = await c.req.parseBody()
+    try {
+      const raw = String(form.assignee ?? '')
+      await patchIssue(db, c.get('user'), number, { assignee: raw === '' ? null : raw })
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
+  app.post('/issues/:number/priority', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const form = await c.req.parseBody()
+    try {
+      const parsed = Priority(String(form.priority ?? ''))
+      if (parsed instanceof ArkErrors) throw new AppError('VALIDATION_ERROR', '优先级不合法', validationDetails(parsed))
+      await patchIssue(db, c.get('user'), number, { priority: parsed })
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
+  app.post('/issues/:number/edit', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const form = await c.req.parseBody()
+    try {
+      const parsed = IssueEditInput({ title: String(form.title ?? ''), body: String(form.body ?? '') })
+      if (parsed instanceof ArkErrors) throw new AppError('VALIDATION_ERROR', '输入不合法', validationDetails(parsed))
+      await patchIssue(db, c.get('user'), number, parsed)
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
+  app.post('/issues/:number/delete', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    try {
+      await deleteIssue(db, c.get('user'), number)
+      return c.redirect('/issues')
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
     }
   })
 

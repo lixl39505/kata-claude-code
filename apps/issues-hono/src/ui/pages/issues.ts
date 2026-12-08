@@ -1,0 +1,404 @@
+import { html } from 'hono/html'
+import type { HtmlEscapedString } from 'hono/utils/html'
+import { Layout } from '../layout.ts'
+import type { UserRow } from '../../services/auth.ts'
+import type { ProjectRow } from '../../services/projects.ts'
+import type { IssueDetail, IssueFilters, SortField, SortOrder } from '../../services/issues.ts'
+
+/**
+ * Issue 列表页 / 详情页 / 创建表单（roadmap M3 UI）。
+ * 列表遵循 docs/architecture.md §6 八条模式：单一交换区 #issue-region、
+ * URL 唯一事实来源（hx-push-url）、服务端钳制分页、批量工具栏同 form。
+ */
+
+export const PRIORITIES = ['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as const
+const CLOSE_REASONS = ['COMPLETED', 'NOT_PLANNED', 'DUPLICATE'] as const
+
+export interface ListQuery {
+  project?: string
+  state?: 'OPEN' | 'CLOSED'
+  assignee?: string
+  priority?: string
+  sort: SortField
+  order: SortOrder
+  page: number
+  perPage: number
+}
+
+export interface ListData {
+  user: UserRow
+  items: IssueDetail[]
+  total: number
+  query: ListQuery
+  projects: ProjectRow[]
+  notice?: string
+  error?: string
+}
+
+/** 整页骨架；region 部分单独可换（§6 模式 4：片段 vs 整页由请求头判定） */
+export function issuesPage(data: ListData): HtmlEscapedString | Promise<HtmlEscapedString> {
+  return Layout({
+    title: 'Issues',
+    user: data.user,
+    children: html`<main class="page">
+      <div class="issue-header">
+        <h1>Issues</h1>
+        ${data.user.role === 'VIEWER' ? '' : html`<a class="button" href="/issues/new">新建 Issue</a>`}
+      </div>
+      ${issueRegion(data)}
+    </main>`,
+  })
+}
+
+/** 单一交换区（§6 模式 1）：筛选 / 排序 / 分页 / 视图切换 / 批量结果只换这里 */
+export function issueRegion(data: ListData): HtmlEscapedString | Promise<HtmlEscapedString> {
+  const { query } = data
+  const canBatch = data.user.role !== 'VIEWER'
+  return html`<div id="issue-region">
+    <nav class="presets" aria-label="预设视图">
+      ${[
+        { label: '全部', href: '/issues' },
+        { label: 'My Issues', href: '/issues?assignee=me' },
+        { label: 'Open Issues', href: '/issues?state=open' },
+        { label: 'Closed Issues', href: '/issues?state=closed' },
+      ].map(
+        (preset) => html`<a
+          href="${preset.href}"
+          hx-get="${preset.href}"
+          hx-target="#issue-region"
+          hx-push-url="true"
+          >${preset.label}</a
+        >`,
+      )}
+    </nav>
+    ${data.notice ? html`<p class="notice" role="status">${data.notice}</p>` : ''}
+    ${data.error ? html`<p class="alert" role="alert">${data.error}</p>` : ''}
+    <div class="filters" data-filter-group>
+      ${filterSelect('project', '项目', [
+        { value: '', label: '全部项目' },
+        ...data.projects.map((project) => ({ value: project.id, label: project.name })),
+      ], query.project)}
+      ${filterSelect('state', '状态', [
+        { value: '', label: '全部' },
+        { value: 'open', label: 'Open' },
+        { value: 'closed', label: 'Closed' },
+      ], query.state === 'OPEN' ? 'open' : query.state === 'CLOSED' ? 'closed' : '')}
+      ${filterSelect('assignee', '负责人', [
+        { value: '', label: '全部' },
+        { value: 'me', label: '指派给我' },
+        { value: 'none', label: '无人负责' },
+      ], query.assignee)}
+      ${filterSelect('priority', '优先级', [
+        { value: '', label: '全部' },
+        ...PRIORITIES.map((priority) => ({ value: priority, label: priority })),
+      ], query.priority)}
+    </div>
+    <form id="batch-form">
+      ${canBatch ? batchToolbar(data.user) : ''}
+      <table class="table">
+        <thead>
+          <tr>
+            ${canBatch ? html`<th></th>` : ''}
+            <th>${sortLink('number', '#', query)}</th>
+            <th>标题</th>
+            <th>状态</th>
+            <th>${sortLink('priority', '优先级', query)}</th>
+            <th>负责人</th>
+            <th>项目</th>
+            <th>${sortLink('updated_at', '更新时间', query)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${issueRows(data.items, canBatch)}
+          ${data.items.length === 0 ? html`<tr><td colspan="${canBatch ? 8 : 7}">暂无 Issue</td></tr>` : ''}
+        </tbody>
+      </table>
+    </form>
+    <div class="pagination">
+      <span>共 ${data.total} 条 · 第 ${query.page} 页</span>
+      ${query.page > 1
+        ? pageLink(query, query.page - 1, '上一页')
+        : html`<span class="pagination-disabled">上一页</span>`}
+      ${query.page * query.perPage < data.total
+        ? pageLink(query, query.page + 1, '下一页')
+        : html`<span class="pagination-disabled">下一页</span>`}
+    </div>
+  </div>`
+}
+
+/** 筛选控件：change 即整组查询（URL 为唯一事实来源, §6 模式 2） */
+function filterSelect(
+  name: string,
+  label: string,
+  options: Array<{ value: string; label: string }>,
+  current?: string,
+): HtmlEscapedString | Promise<HtmlEscapedString> {
+  return html`<label class="filter">
+    <span>${label}</span>
+    <select name="${name}" data-filter hx-get="/issues" hx-include="[data-filter]" hx-target="#issue-region" hx-push-url="true">
+      ${options.map(
+        (option) =>
+          option.value === current
+            ? html`<option value="${option.value}" selected>${option.label}</option>`
+            : html`<option value="${option.value}">${option.label}</option>`,
+      )}
+    </select>
+  </label>`
+}
+
+/** 排序列头：服务端拼装完整查询串（保留当前筛选） */
+function sortLink(field: SortField, label: string, query: ListQuery): HtmlEscapedString | Promise<HtmlEscapedString> {
+  const nextOrder: SortOrder = query.sort === field && query.order === 'asc' ? 'desc' : 'asc'
+  const href = buildQueryUrl(query, { sort: field, order: nextOrder })
+  const indicator = query.sort === field ? (query.order === 'asc' ? ' ↑' : ' ↓') : ''
+  return html`<a href="${href}" hx-get="${href}" hx-target="#issue-region" hx-push-url="true">${label}${indicator}</a>`
+}
+
+function pageLink(query: ListQuery, page: number, label: string): HtmlEscapedString | Promise<HtmlEscapedString> {
+  const href = buildQueryUrl(query, { page: String(page) })
+  return html`<a href="${href}" hx-get="${href}" hx-target="#issue-region" hx-push-url="true">${label}</a>`
+}
+
+export function buildQueryUrl(query: ListQuery, overrides: Record<string, string>): string {
+  const params = new URLSearchParams()
+  const merged: Record<string, string | undefined> = {
+    project: query.project,
+    state: query.state === 'OPEN' ? 'open' : query.state === 'CLOSED' ? 'closed' : undefined,
+    assignee: query.assignee,
+    priority: query.priority,
+    sort: query.sort === 'number' ? undefined : query.sort,
+    order: query.order === 'asc' && query.sort === 'number' ? undefined : query.order,
+    page: query.page > 1 ? String(query.page) : undefined,
+    ...overrides,
+  }
+  for (const [key, value] of Object.entries(merged)) {
+    if (value !== undefined && value !== '') params.set(key, value)
+  }
+  const serialized = params.toString()
+  return `/issues${serialized ? `?${serialized}` : ''}`
+}
+
+function issueRows(items: IssueDetail[], canBatch: boolean): HtmlEscapedString | Promise<HtmlEscapedString> {
+  return html`${items.map(
+    (entry) => html`<tr>
+      ${canBatch ? html`<td><input type="checkbox" name="ids" value="${entry.issue.number}"></td>` : ''}
+      <td><a href="/issues/${entry.issue.number}">#${entry.issue.number}</a></td>
+      <td><a href="/issues/${entry.issue.number}">${entry.issue.title}</a></td>
+      <td>${entry.issue.state === 'OPEN'
+        ? html`<span class="badge" data-tone="primary">OPEN</span>`
+        : html`<span class="badge" data-tone="muted">CLOSED</span>`}</td>
+      <td>${entry.issue.priority}</td>
+      <td>${entry.assignee ? entry.assignee.name : '—'}</td>
+      <td>${entry.project.key}</td>
+      <td>${entry.issue.updatedAt}</td>
+    </tr>`,
+  )}`
+}
+
+/** 列表批量区（§6 模式 5）：工具栏与表格同处一个 form, 按钮 hx-include 序列化 ids */
+export function batchToolbar(user: UserRow): HtmlEscapedString | Promise<HtmlEscapedString> {
+  if (user.role === 'VIEWER') return html``
+  return html`<div class="issue-toolbar">
+    <button class="button" data-variant="outline" type="button" hx-post="/issues/batch" hx-include="closest form" hx-vals='{"action":"close"}'>
+      关闭所选
+    </button>
+    <button class="button" data-variant="outline" type="button" hx-post="/issues/batch" hx-include="closest form" hx-vals='{"action":"reopen"}'>
+      重开所选
+    </button>
+    <button class="button" data-variant="outline" type="button" hx-post="/issues/batch" hx-include="closest form" hx-vals='{"action":"assign-me"}'>
+      指派给我
+    </button>
+    <button class="button" data-variant="outline" type="button" hx-post="/issues/batch" hx-include="closest form" hx-vals='{"action":"unassign"}'>
+      解除指派
+    </button>
+  </div>`
+}
+
+// ---------- 详情页 ----------
+
+export interface DetailData {
+  user: UserRow
+  detail: IssueDetail
+  members: UserRow[]
+  error?: string
+  notice?: string
+}
+
+export function issueDetailPage(data: DetailData): HtmlEscapedString | Promise<HtmlEscapedString> {
+  const { user, detail } = data
+  const { issue, project, assignee, createdBy } = detail
+  const isAdmin = user.role === 'ADMIN'
+  const isViewer = user.role === 'VIEWER'
+  const isCreator = createdBy.id === user.id
+  const isAssignee = assignee?.id === user.id
+  const open = issue.state === 'OPEN'
+  return Layout({
+    title: `#${issue.number} ${issue.title}`,
+    user,
+    children: html`<main class="page">
+      <p><a href="/issues">← Issues</a></p>
+      <div class="issue-header">
+        <h1>#${issue.number} ${issue.title}</h1>
+        ${open ? html`<span class="badge" data-tone="primary">OPEN</span>` : html`<span class="badge" data-tone="muted">CLOSED${issue.closeReason ? ` · ${issue.closeReason}` : ''}</span>`}
+      </div>
+      ${data.error ? html`<p class="alert" role="alert">${data.error}</p>` : ''}
+      ${data.notice ? html`<p class="notice" role="status">${data.notice}</p>` : ''}
+      <section class="card">
+        <dl class="meta">
+          <dt>项目</dt><dd><a href="/projects/${project.id}">${project.name}（${project.key}）</a></dd>
+          <dt>优先级</dt><dd>${issue.priority}</dd>
+          <dt>负责人</dt><dd>${assignee ? assignee.name : '—'}</dd>
+          <dt>创建者</dt><dd>${createdBy.name}</dd>
+          <dt>创建时间</dt><dd>${issue.createdAt}</dd>
+          <dt>更新时间</dt><dd>${issue.updatedAt}</dd>
+        </dl>
+      </section>
+      <section class="card">
+        <h2>描述</h2>
+        <pre class="issue-body">${issue.body || '（无描述）'}</pre>
+      </section>
+      ${isViewer ? '' : html`<section class="card stack">
+        <h2>操作</h2>
+        ${isAdmin || isAssignee
+          ? html`${!open && issue.state === 'CLOSED'
+          ? html`<form method="post" action="/issues/${issue.number}/state">
+              <input type="hidden" name="state" value="OPEN">
+              <button class="button" type="submit">重开</button>
+            </form>`
+          : open
+            ? html`<form method="post" action="/issues/${issue.number}/state" class="inline-form">
+                <label class="check">关闭原因
+                  <select name="closeReason">
+                    ${CLOSE_REASONS.map((reason) => html`<option value="${reason}">${reason}</option>`)}
+                  </select>
+                </label>
+                <input type="hidden" name="state" value="CLOSED">
+                <button class="button" data-variant="danger" type="submit">关闭</button>
+              </form>`
+            : ''}`
+          : ''}
+        <form method="post" action="/issues/${issue.number}/assign" class="inline-form">
+          ${assignee
+            ? html`<input type="hidden" name="assignee" value="">
+                <button class="button" data-variant="outline" type="submit">解除指派</button>`
+            : html`
+                <label class="check">指派给
+                  <select name="assignee">
+                    <option value="me">我（认领）</option>
+                    ${data.members.map((mem) => html`<option value="${mem.id}">${mem.name}</option>`)}
+                  </select>
+                </label>
+                <button class="button" type="submit">指派</button>`}
+        </form>
+        <form method="post" action="/issues/${issue.number}/priority" class="inline-form">
+          <label class="check">优先级
+            <select name="priority">
+              ${PRIORITIES.map((priority) =>
+                issue.priority === priority
+                  ? html`<option value="${priority}" selected>${priority}</option>`
+                  : html`<option value="${priority}">${priority}</option>`,
+              )}
+            </select>
+          </label>
+          <button class="button" type="submit">保存</button>
+        </form>
+        ${isAdmin || isCreator
+          ? html`<form method="post" action="/issues/${issue.number}/edit" class="stack">
+              <div class="field">
+                <label for="edit-title">标题</label>
+                <input id="edit-title" name="title" value="${issue.title}" required>
+              </div>
+              <div class="field">
+                <label for="edit-body">描述</label>
+                <textarea id="edit-body" name="body" rows="5">${issue.body}</textarea>
+              </div>
+              <button class="button" type="submit">保存标题与描述</button>
+            </form>`
+          : ''}
+        ${isAdmin
+          ? html`<form method="post" action="/issues/${issue.number}/delete">
+              <button class="button" data-variant="danger" type="submit">删除 Issue（ADMIN）</button>
+            </form>`
+          : ''}
+      </section>`}
+    </main>`,
+  })
+}
+
+// ---------- 创建表单 ----------
+
+export interface NewIssueData {
+  user: UserRow
+  projects: ProjectRow[]
+  selectedProject: ProjectRow | null
+  members: UserRow[]
+  values?: { title?: string; body?: string; priority?: string }
+  error?: string
+}
+
+export function newIssuePage(data: NewIssueData): HtmlEscapedString | Promise<HtmlEscapedString> {
+  const preselected = data.selectedProject
+  return Layout({
+    title: '新建 Issue',
+    user: data.user,
+    children: html`<main class="page">
+      <p><a href="/issues">← Issues</a></p>
+      <section class="card">
+        <h1>新建 Issue</h1>
+        ${data.error ? html`<p class="alert" role="alert">${data.error}</p>` : ''}
+        <form class="stack" method="post" action="/issues">
+          <div class="field">
+            <label for="issue-project">项目</label>
+            <select id="issue-project" name="project">
+              ${data.projects.map((project) =>
+                preselected?.id === project.id
+                  ? html`<option value="${project.id}" selected>${project.name}（${project.key}）</option>`
+                  : html`<option value="${project.id}">${project.name}（${project.key}）</option>`,
+              )}
+            </select>
+          </div>
+          <div class="field">
+            <label for="issue-title">标题</label>
+            <input id="issue-title" name="title" value="${data.values?.title ?? ''}" required>
+          </div>
+          <div class="field">
+            <label for="issue-body">描述（markdown 原文, 服务端不解析）</label>
+            <textarea id="issue-body" name="body" rows="6">${data.values?.body ?? ''}</textarea>
+          </div>
+          <div class="field">
+            <label for="issue-priority">优先级（缺省 MEDIUM）</label>
+            <select id="issue-priority" name="priority">
+              ${PRIORITIES.map((priority) =>
+                (data.values?.priority ?? 'MEDIUM') === priority
+                  ? html`<option value="${priority}" selected>${priority}</option>`
+                  : html`<option value="${priority}">${priority}</option>`,
+              )}
+            </select>
+          </div>
+          ${preselected
+            ? html`<div class="field">
+                <label for="issue-assignee">负责人（可选, 须为该项目成员）</label>
+                <select id="issue-assignee" name="assignee">
+                  <option value="">不指派</option>
+                  <option value="me">我</option>
+                  ${data.members.map((mem) => html`<option value="${mem.id}">${mem.name}</option>`)}
+                </select>
+              </div>`
+            : html`<p class="hint">从项目详情进入可预选项目并指派成员; 也可创建后在详情页指派。</p>`}
+          <button class="button" type="submit">创建</button>
+        </form>
+      </section>
+    </main>`,
+  })
+}
+
+/** 服务端解析后的列表筛选（供路由构造 service 入参） */
+export function filtersFromQuery(query: ListQuery, currentUserId: string): IssueFilters {
+  const filters: IssueFilters = {}
+  if (query.project) filters.projectId = query.project
+  if (query.state) filters.state = query.state
+  if (query.assignee === 'me') filters.assignee = currentUserId
+  else if (query.assignee) filters.assignee = query.assignee
+  if (query.priority) filters.priority = query.priority as IssueFilters['priority']
+  return filters
+}

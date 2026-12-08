@@ -13,4 +13,9 @@
   & th {
     font-size: var(--font-size-sm);
   }
+
+  /* 批量勾选行高亮（docs/architecture.md §6 模式 5, 纯 CSS） */
+  & tbody tr:has(input[type='checkbox']:checked) {
+    background: color-mix(in oklch, var(--color-primary), transparent 92%);
+  }
 }

@@ -7,6 +7,7 @@ import { hashPassword, verifyPassword } from '../lib/hash.ts'
 import type { Pagination } from '../lib/pagination.ts'
 import type { Role } from '../lib/schemas.ts'
 import type { UserRow } from './auth.ts'
+import { recordAudit } from './audit.ts'
 
 /**
  * 用户管理（requirements「用户管理」）：ADMIN 专属增删改查 + 保护规则
@@ -81,6 +82,7 @@ export async function createUser(
     updatedAt: now,
   }
   await db.insert(users).values(row)
+  await recordAudit(db, actor, 'USER_CREATED', { type: 'user', id: row.id }, { email: row.email, role: row.role })
   return row
 }
 
@@ -98,6 +100,7 @@ export async function changeUserRole(
   }
   const updatedAt = new Date().toISOString()
   await db.update(users).set({ role, updatedAt }).where(eq(users.id, targetId))
+  await recordAudit(db, actor, 'USER_ROLE_CHANGED', { type: 'user', id: targetId }, { from: target.role, to: role })
   return { ...target, role, updatedAt }
 }
 
@@ -116,6 +119,7 @@ export async function softDeleteUser(db: NodeSQLiteDatabase, actor: UserRow, tar
   await db.delete(sessions).where(eq(sessions.userId, targetId))
   await db.delete(projectMembers).where(eq(projectMembers.userId, targetId))
   await db.update(issues).set({ assigneeId: null, updatedAt: now }).where(eq(issues.assigneeId, targetId))
+  await recordAudit(db, actor, 'USER_DELETED', { type: 'user', id: targetId }, { email: target.email })
 }
 
 export async function resetUserPassword(
@@ -131,6 +135,7 @@ export async function resetUserPassword(
   }
   const passwordHash = await hashPassword(newPassword)
   await db.update(users).set({ passwordHash, updatedAt: new Date().toISOString() }).where(eq(users.id, targetId))
+  await recordAudit(db, actor, 'USER_PASSWORD_RESET', { type: 'user', id: targetId })
 }
 
 export async function changeOwnPassword(
@@ -148,4 +153,5 @@ export async function changeOwnPassword(
   }
   const passwordHash = await hashPassword(newPassword)
   await db.update(users).set({ passwordHash, updatedAt: new Date().toISOString() }).where(eq(users.id, userId))
+  await recordAudit(db, user, 'USER_PASSWORD_CHANGED', { type: 'user', id: userId })
 }

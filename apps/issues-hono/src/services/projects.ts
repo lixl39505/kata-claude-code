@@ -5,6 +5,7 @@ import { issues, projectMembers, projects, users } from '../db/schema.ts'
 import { AppError } from '../lib/errors.ts'
 import type { Pagination } from '../lib/pagination.ts'
 import type { UserRow } from './auth.ts'
+import { recordAudit } from './audit.ts'
 
 /**
  * Project 与成员（requirements「项目」「成员管理」）：ADMIN 跨 Project 访问,
@@ -103,6 +104,7 @@ export async function archiveProject(db: NodeSQLiteDatabase, actor: UserRow, pro
   requireAdmin(actor)
   const project = await getProject(db, actor, projectId)
   const [updated] = await db.update(projects).set({ archived: true }).where(eq(projects.id, project.id)).returning()
+  await recordAudit(db, actor, 'PROJECT_ARCHIVED', { type: 'project', id: project.id }, { key: project.key })
   return updated!
 }
 
@@ -144,6 +146,7 @@ export async function addMember(
   if (await isProjectMember(db, projectId, userId)) throw new AppError('CONFLICT', '该用户已是项目成员')
   const now = new Date().toISOString()
   await db.insert(projectMembers).values({ projectId, userId, owner, createdAt: now })
+  await recordAudit(db, actor, 'PROJECT_MEMBER_ADDED', { type: 'project', id: projectId }, { userId, owner })
   return user
 }
 
@@ -170,6 +173,7 @@ export async function removeMember(db: NodeSQLiteDatabase, actor: UserRow, proje
   await db
     .delete(projectMembers)
     .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
+  await recordAudit(db, actor, 'PROJECT_MEMBER_REMOVED', { type: 'project', id: projectId }, { userId })
 }
 
 /** 「成员存在未关闭 Issue 时不可移除」（requirements「成员管理」） */

@@ -8,6 +8,7 @@ import type { Pagination } from '../lib/pagination.ts'
 import type { UserRow } from './auth.ts'
 import type { ProjectRow } from './projects.ts'
 import { isProjectMember } from './projects.ts'
+import { recordAudit } from './audit.ts'
 
 /**
  * Issue 核心（requirements「Issue」「Issue 状态」「功能/Issue」）：
@@ -80,6 +81,18 @@ async function loadIssueWithProject(db: NodeSQLiteDatabase, number: number): Pro
   return row
 }
 
+/** 仅存在性校验（供评论等子资源做 403/404 区分） */
+export async function requireIssueExists(db: NodeSQLiteDatabase, number: number): Promise<{ issue: IssueRow; project: ProjectRow }> {
+  return loadIssueWithProject(db, number)
+}
+
+/** 存在性 + 可见性（不存在或无权访问统一 404, 供子资源读取路径复用） */
+export async function getIssueAccess(db: NodeSQLiteDatabase, actor: UserRow, number: number): Promise<{ issue: IssueRow; project: ProjectRow }> {
+  const { issue, project } = await loadIssueWithProject(db, number)
+  await assertIssueVisible(db, actor, project)
+  return { issue, project }
+}
+
 /** 可见性：ADMIN 任意; MEMBER / VIEWER 须为 Issue 所属 Project 成员, 否则统一 NOT_FOUND */
 async function assertIssueVisible(db: NodeSQLiteDatabase, actor: UserRow, project: ProjectRow): Promise<void> {
   if (actor.role !== 'ADMIN' && !(await isProjectMember(db, project.id, actor.id))) {
@@ -133,6 +146,7 @@ export async function createIssue(db: NodeSQLiteDatabase, actor: UserRow, data: 
       updatedAt: now,
     })
     .returning()
+  await recordAudit(db, actor, 'ISSUE_CREATED', { type: 'issue', id: String(inserted!.number) })
   return getIssue(db, actor, inserted!.number)
 }
 
@@ -140,8 +154,39 @@ export async function createIssue(db: NodeSQLiteDatabase, actor: UserRow, data: 
  * 部分更新：同一请求内任一字段无权限则整体拒绝（docs/api-contract.md §6）。
  * 状态机（requirements「Issue 状态」）：CLOSED 再关闭 → INVALID_STATE_TRANSITION;
  * 关闭缺省 COMPLETED; 重开清空 closeReason 且不可携带; 非法 closeReason 由入口校验。
+ * 审计：实际变更的字段各入一条（requirements「审计」清单）。
  */
 export async function patchIssue(db: NodeSQLiteDatabase, actor: UserRow, number: number, patch: PatchIssueData): Promise<IssueDetail> {
+  const { before, after } = await applyIssuePatch(db, actor, number, patch)
+  const target = { type: 'issue', id: String(number) }
+  if (before.title !== after.issue.title || before.body !== after.issue.body) {
+    await recordAudit(db, actor, 'ISSUE_TITLE_OR_BODY_CHANGED', target)
+  }
+  if (before.priority !== after.issue.priority) {
+    await recordAudit(db, actor, 'ISSUE_PRIORITY_CHANGED', target, {
+      from: before.priority,
+      to: after.issue.priority,
+    })
+  }
+  if (before.state !== after.issue.state) {
+    await recordAudit(db, actor, 'ISSUE_STATE_CHANGED', target, {
+      from: before.state,
+      to: after.issue.state,
+      closeReason: after.issue.closeReason,
+    })
+  }
+  if (before.assigneeId !== after.issue.assigneeId) {
+    await recordAudit(db, actor, 'ISSUE_ASSIGNEE_CHANGED', target, {
+      from: before.assigneeId,
+      to: after.issue.assigneeId,
+    })
+  }
+  return after
+}
+
+/** 应用补丁（权限 / 状态机 / 落库）, 不写审计 —— patchIssue 包一层字段审计,
+ * batchIssues 逐条复用后写单条批量审计（requirements「审计」清单的「批量 Issue 操作」） */
+async function applyIssuePatch(db: NodeSQLiteDatabase, actor: UserRow, number: number, patch: PatchIssueData): Promise<{ before: IssueRow; after: IssueDetail }> {
   const { issue, project } = await loadIssueWithProject(db, number)
   await assertIssueVisible(db, actor, project)
   if (actor.role === 'VIEWER') throw new AppError('FORBIDDEN', 'VIEWER 只读')
@@ -212,29 +257,39 @@ export async function patchIssue(db: NodeSQLiteDatabase, actor: UserRow, number:
     .update(issues)
     .set({ ...updates, updatedAt: new Date().toISOString() })
     .where(eq(issues.number, number))
-  return getIssue(db, actor, number)
+  const after = await getIssue(db, actor, number)
+  return { before: issue, after }
 }
 
 export async function deleteIssue(db: NodeSQLiteDatabase, actor: UserRow, number: number): Promise<void> {
-  const { project } = await loadIssueWithProject(db, number)
+  const { project, issue } = await loadIssueWithProject(db, number)
   await assertIssueVisible(db, actor, project)
   if (actor.role !== 'ADMIN') throw new AppError('FORBIDDEN', '仅 ADMIN 可删除 Issue')
   await db.delete(issues).where(eq(issues.number, number))
+  await recordAudit(db, actor, 'ISSUE_DELETED', { type: 'issue', id: String(number) }, { title: issue.title })
 }
 
-/** 批量逐条校验：失败项进入 results, 不回滚成功项; VIEWER 整体拒绝 */
+/** 批量逐条校验：失败项进入 results, 不回滚成功项; VIEWER 整体拒绝。
+ * 审计：整批一条 ISSUE_BATCH_OPERATION（含逐项结果摘要） */
 export async function batchIssues(db: NodeSQLiteDatabase, actor: UserRow, ids: number[], patch: BatchPatch): Promise<BatchResultItem[]> {
   if (actor.role === 'VIEWER') throw new AppError('FORBIDDEN', 'VIEWER 不可执行批量操作')
   const results: BatchResultItem[] = []
   for (const number of ids) {
     try {
-      const issue = await patchIssue(db, actor, number, patch)
-      results.push({ number, ok: true, issue })
+      const issue = await applyIssuePatch(db, actor, number, patch)
+      results.push({ number, ok: true, issue: issue.after })
     } catch (error) {
       if (!(error instanceof AppError)) throw error
       results.push({ number, ok: false, error: { code: error.code, message: error.message } })
     }
   }
+  const failed = results.filter((item) => !item.ok)
+  await recordAudit(db, actor, 'ISSUE_BATCH_OPERATION', undefined, {
+    patch,
+    total: ids.length,
+    succeeded: results.length - failed.length,
+    failed: failed.map((item) => ({ number: item.number, code: item.error.code })),
+  })
   return results
 }
 

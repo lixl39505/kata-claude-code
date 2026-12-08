@@ -65,3 +65,34 @@ export const projectMembers = sqliteTable(
     index('project_members_user_id_idx').on(table.userId),
   ],
 )
+
+export const issues = sqliteTable(
+  'issues',
+  {
+    // 对外全局自增编号（requirements「Issue」：跨 Project 唯一稳定, 内部 id 不外露）
+    number: integer('number').primaryKey({ autoIncrement: true }),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    // 描述正文原文存储与透传, 不解析（requirements「Issue」）
+    body: text('body').notNull(),
+    state: text('state', { enum: ['OPEN', 'CLOSED'] }).notNull().default('OPEN'),
+    // OPEN 必空, CLOSED 必有（requirements「Issue 状态」）
+    closeReason: text('close_reason', { enum: ['COMPLETED', 'NOT_PLANNED', 'DUPLICATE'] }),
+    priority: text('priority', { enum: ['URGENT', 'HIGH', 'MEDIUM', 'LOW'] })
+      .notNull()
+      .default('MEDIUM'),
+    assigneeId: text('assignee_id').references(() => users.id, { onDelete: 'set null' }),
+    createdById: text('created_by_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('issues_project_id_idx').on(table.projectId),
+    index('issues_assignee_id_idx').on(table.assigneeId),
+    index('issues_state_idx').on(table.state),
+  ],
+)

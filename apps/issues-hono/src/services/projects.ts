@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, count, desc, eq, inArray, isNull, type SQL } from 'drizzle-orm'
 import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
-import { projectMembers, projects, users } from '../db/schema.ts'
+import { issues, projectMembers, projects, users } from '../db/schema.ts'
 import { AppError } from '../lib/errors.ts'
 import type { Pagination } from '../lib/pagination.ts'
 import type { UserRow } from './auth.ts'
@@ -172,8 +172,11 @@ export async function removeMember(db: NodeSQLiteDatabase, actor: UserRow, proje
     .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
 }
 
-/** 「成员存在未关闭 Issue 时不可移除」（requirements「成员管理」）。
- * M2 立规则与基础路径, issues 表落地后于 M3 补数据用例（roadmap M2 判据）。 */
-async function hasUnclosedIssues(_db: NodeSQLiteDatabase, _projectId: string, _userId: string): Promise<boolean> {
-  return false
+/** 「成员存在未关闭 Issue 时不可移除」（requirements「成员管理」） */
+async function hasUnclosedIssues(db: NodeSQLiteDatabase, projectId: string, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(issues)
+    .where(and(eq(issues.projectId, projectId), eq(issues.assigneeId, userId), eq(issues.state, 'OPEN')))
+  return row!.n > 0
 }

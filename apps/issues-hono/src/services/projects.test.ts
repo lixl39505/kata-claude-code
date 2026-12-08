@@ -5,6 +5,7 @@ import { insertUser, setupDb } from '../db/testing.ts'
 import { projectMembers, users } from '../db/schema.ts'
 import type { UserRow } from './auth.ts'
 import { addMember, archiveProject, createProject, getProject, listMembers, listProjects, removeMember } from './projects.ts'
+import { createIssue, patchIssue } from './issues.ts'
 import { softDeleteUser } from './users.ts'
 import { AppError } from '../lib/errors.ts'
 
@@ -154,6 +155,26 @@ test('removeMember: 正常移除; 最后一名 Owner 保护; 多 Owner 可移除
     1,
     '多 Owner 时可移除其一',
   )
+})
+
+test('removeMember: 成员存在未关闭 Issue 时不可移除, 关闭后可移除（M2 规则 × M3 数据补强）', async () => {
+  const { db, admin } = await setup()
+  const member = await insertUser(db, { role: 'MEMBER' })
+  const project = await createProjectAs(db, admin)
+  await addMember(db, admin, project.id, member.id)
+  const created = await createIssue(db, admin, {
+    projectId: project.id,
+    title: '占着坑',
+    body: '',
+    priority: 'MEDIUM',
+    assignee: member.id,
+  })
+  await assert.rejects(removeMember(db, admin, project.id, member.id), (error) =>
+    assertCode(error, 'FORBIDDEN'),
+  '存在未关闭 Issue 不可移除')
+  await patchIssue(db, admin, created.issue.number, { state: 'CLOSED' })
+  await removeMember(db, admin, project.id, member.id)
+  assert.equal(await db.select().from(projectMembers).where(eq(projectMembers.projectId, project.id)).then((rows) => rows.length), 1)
 })
 
 test('softDeleteUser: 删除用户同时清理 Project 成员关系（requirements「用户管理」）', async () => {

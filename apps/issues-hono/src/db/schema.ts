@@ -1,4 +1,4 @@
-import { index, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 /**
  * drizzle schema —— 数据模型的单一事实来源（docs/architecture.md §7）。
@@ -33,4 +33,35 @@ export const sessions = sqliteTable(
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('sessions_user_id_idx').on(table.userId)],
+)
+
+export const projects = sqliteTable('projects', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  // 对外唯一标识（requirements「Project」, 重复 → 409）
+  key: text('key').notNull().unique(),
+  description: text('description'),
+  // 归档单向动作（requirements「项目」, 本规格不含取消归档）
+  archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at').notNull(),
+})
+
+export const projectMembers = sqliteTable(
+  'project_members',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // Owner 来源（requirements / 用户裁断）：创建 Project 者自动成为 Owner 成员,
+    // POST members 可设 owner
+    owner: integer('owner', { mode: 'boolean' }).notNull().default(false),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.userId] }),
+    index('project_members_user_id_idx').on(table.userId),
+  ],
 )

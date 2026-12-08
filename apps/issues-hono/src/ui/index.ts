@@ -49,7 +49,11 @@ import { loginPage } from './pages/login.ts'
 import { profilePage } from './pages/profile.ts'
 import { projectDetailPage, projectsPage } from './pages/projects.ts'
 import { usersPage } from './pages/users.ts'
-import { filtersFromQuery, issueDetailPage, issueRegion, issuesPage, newIssuePage } from './pages/issues.ts'
+import { commentsRegion, filtersFromQuery, issueDetailPage, issueRegion, issuesPage, newIssuePage } from './pages/issues.ts'
+import { auditLogsPage } from './pages/audit.ts'
+import { createComment, deleteComment, listComments } from '../services/comments.ts'
+import { listAuditLogs } from '../services/audit.ts'
+import { CreateCommentInput } from '../lib/schemas.ts'
 
 /** htmx 服务端渲染子应用（docs/architecture.md §3–§4）：只认会话 cookie, 表单服务端校验 */
 export function createUiApp(db: NodeSQLiteDatabase) {
@@ -386,8 +390,67 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     const members = (await listMembers(db, c.get('user'), detail.project.id, { page: 1, perPage, offset: 0 })).items.map(
       (entry) => entry.user,
     )
-    return c.html(issueDetailPage({ user: c.get('user'), detail, members, error: banner?.error, notice: banner?.notice }))
+    const comments = (await listComments(db, c.get('user'), number, { page: 1, perPage, offset: 0 })).items
+    return c.html(issueDetailPage({ user: c.get('user'), detail, members, comments, error: banner?.error, notice: banner?.notice }))
   }
+
+  /** 评论区片段请求（§6 模式 4 变体：target 为 comments-region） */
+  function isCommentsRequest(c: Context<UiEnv, string>): boolean {
+    return c.req.header('HX-Request') === 'true' && c.req.header('HX-Target') === 'comments-region'
+  }
+
+  async function renderCommentsRegion(c: Context<UiEnv, string>, number: number, banner?: { error?: string }) {
+    const detail = await getIssue(db, c.get('user'), number)
+    const comments = (await listComments(db, c.get('user'), number, { page: 1, perPage, offset: 0 })).items
+    return c.html(commentsRegion({ detail, user: c.get('user'), comments, error: banner?.error }))
+  }
+
+  app.post('/issues/:number/comments', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const form = await c.req.parseBody()
+    try {
+      const parsed = CreateCommentInput({ content: String(form.content ?? '') })
+      if (parsed instanceof ArkErrors) throw new AppError('VALIDATION_ERROR', '评论不能为空', validationDetails(parsed))
+      await createComment(db, c.get('user'), number, parsed.content)
+      if (isCommentsRequest(c)) return await renderCommentsRegion(c, number)
+      return c.redirect(`/issues/${number}#comments`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) =>
+        isCommentsRequest(c) ? renderCommentsRegion(c, number, banner) : renderIssueDetail(c, number, banner),
+      )
+    }
+  })
+
+  app.delete('/issues/:number/comments/:commentId', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    try {
+      await deleteComment(db, c.get('user'), number, c.req.param('commentId'))
+      if (isCommentsRequest(c)) return await renderCommentsRegion(c, number)
+      return c.redirect(`/issues/${number}#comments`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) =>
+        isCommentsRequest(c) ? renderCommentsRegion(c, number, banner) : renderIssueDetail(c, number, banner),
+      )
+    }
+  })
+
+  // ---- 审计日志（ADMIN / VIEWER）----
+
+  app.get('/audit-logs', requireSession, async (c) => {
+    const params = new URL(c.req.url).searchParams
+    const pageRaw = Number(params.get('page'))
+    const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1
+    try {
+      const { items, total } = await listAuditLogs(db, c.get('user'), { page, perPage, offset: (page - 1) * perPage })
+      return c.html(auditLogsPage({ user: c.get('user'), items, total, page, perPage }))
+    } catch (error) {
+      return renderAppError(c, error, () =>
+        c.html(Layout({ title: '审计日志', user: c.get('user'), children: html`<main class="page"><p class="alert" role="alert">仅 ADMIN 与 VIEWER 可查看审计日志。</p></main>` })),
+      )
+    }
+  })
 
   function renderIssueNotFound(c: Context<UiEnv, string>, error: unknown): Response | Promise<Response> {
     if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error

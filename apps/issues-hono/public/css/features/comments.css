@@ -1,0 +1,39 @@
+.comments {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--spacing-3);
+
+  & .comment {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--spacing-3);
+
+    /* 评论锚点：通知跳转定位 + 高亮（§6 模式 6） */
+    scroll-margin-top: var(--spacing-8);
+
+    &:target {
+      border-color: var(--color-primary);
+      outline: 2px solid var(--color-primary);
+      outline-offset: 1px;
+    }
+
+    & header {
+      display: flex;
+      gap: var(--spacing-2);
+      align-items: center;
+      font-size: var(--font-size-sm);
+      opacity: 0.8;
+      margin-block-end: var(--spacing-2);
+    }
+  }
+
+  & .comment-empty {
+    font-size: var(--font-size-sm);
+    opacity: 0.7;
+  }
+}
+
+.comment-content {
+  white-space: pre-wrap;
+}

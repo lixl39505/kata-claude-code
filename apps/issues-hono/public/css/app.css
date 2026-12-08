@@ -13,6 +13,7 @@
 
 @import './features/app-shell.css' layer(features);
 @import './features/auth.css' layer(features);
+@import './features/comments.css' layer(features);
 @import './features/issues.css' layer(features);
 
 @import './utilities.css' layer(utilities);

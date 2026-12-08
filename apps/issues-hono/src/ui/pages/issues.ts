@@ -4,6 +4,7 @@ import { Layout } from '../layout.ts'
 import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 import type { IssueDetail, IssueFilters, SortField, SortOrder } from '../../services/issues.ts'
+import type { CommentDetail } from '../../services/comments.ts'
 
 /**
  * Issue 列表页 / 详情页 / 创建表单（roadmap M3 UI）。
@@ -220,6 +221,7 @@ export interface DetailData {
   user: UserRow
   detail: IssueDetail
   members: UserRow[]
+  comments: CommentDetail[]
   error?: string
   notice?: string
 }
@@ -256,6 +258,10 @@ export function issueDetailPage(data: DetailData): HtmlEscapedString | Promise<H
       <section class="card">
         <h2>描述</h2>
         <pre class="issue-body">${issue.body || '（无描述）'}</pre>
+      </section>
+      <section class="card" id="comments">
+        <h2>评论</h2>
+        ${commentsRegion({ detail, user, comments: data.comments })}
       </section>
       ${isViewer ? '' : html`<section class="card stack">
         <h2>操作</h2>
@@ -323,6 +329,61 @@ export function issueDetailPage(data: DetailData): HtmlEscapedString | Promise<H
       </section>`}
     </main>`,
   })
+}
+
+// ---------- 评论区（roadmap M4：hx-post 追加 + 评论锚点; §6 模式 6 的锚点即此） ----------
+
+export interface CommentsRegionData {
+  detail: IssueDetail
+  user: UserRow
+  comments: CommentDetail[]
+  error?: string
+}
+
+/** 评论区独立片段, 追加 / 删除后整体换入（hx-target="#comments-region"） */
+export function commentsRegion(props: CommentsRegionData): HtmlEscapedString | Promise<HtmlEscapedString> {
+  const { issue } = props.detail
+  return html`<div id="comments-region">
+    ${props.error ? html`<p class="alert" role="alert">${props.error}</p>` : ''}
+    <ol class="comments">
+      ${props.comments.length === 0 ? html`<li class="comment-empty">暂无评论</li>` : ''}
+      ${props.comments.map((entry) => html`<li class="comment" id="comment-${entry.comment.id}">
+        <header>
+          <strong>${entry.author.name}</strong>
+          <time>${entry.comment.createdAt}</time>
+          ${canDeleteComment(props.user, entry)
+            ? html`<button
+                class="button"
+                data-variant="outline"
+                type="button"
+                hx-delete="/issues/${issue.number}/comments/${entry.comment.id}"
+                hx-target="#comments-region"
+                hx-swap="outerHTML"
+              >
+                删除
+              </button>`
+            : ''}
+        </header>
+        <p class="comment-content">${entry.comment.content}</p>
+      </li>`)}
+    </ol>
+    ${props.user.role === 'VIEWER'
+      ? ''
+      : html`<form class="stack" hx-post="/issues/${issue.number}/comments" hx-target="#comments-region" hx-swap="outerHTML">
+          <div class="field">
+            <label for="comment-content">发表评论</label>
+            <textarea id="comment-content" name="content" rows="3" required></textarea>
+          </div>
+          <button class="button" type="submit">评论</button>
+        </form>`}
+  </div>`
+}
+
+/** 删除评论权限（requirements「评论」）：ADMIN 任意, MEMBER 自己, VIEWER 禁止 */
+function canDeleteComment(user: UserRow, entry: CommentDetail): boolean {
+  if (user.role === 'ADMIN') return true
+  if (user.role === 'MEMBER') return entry.comment.authorId === user.id
+  return false
 }
 
 // ---------- 创建表单 ----------

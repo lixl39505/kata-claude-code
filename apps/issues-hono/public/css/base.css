@@ -5,3 +5,8 @@ body {
   color: var(--color-text);
   background: var(--color-surface);
 }
+
+/* MPA 导航过渡（docs/architecture.md §6 模式 6） */
+@view-transition {
+  navigation: auto;
+}

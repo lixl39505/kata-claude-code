@@ -96,3 +96,37 @@ export const issues = sqliteTable(
     index('issues_state_idx').on(table.state),
   ],
 )
+
+export const comments = sqliteTable(
+  'comments',
+  {
+    id: text('id').primaryKey(),
+    issueNumber: integer('issue_number')
+      .notNull()
+      .references(() => issues.number, { onDelete: 'cascade' }),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id),
+    content: text('content').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('comments_issue_number_idx').on(table.issueNumber)],
+)
+
+export const auditLogs = sqliteTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    // 动作词表见 requirements「审计」清单（USER_ROLE_CHANGED 等）
+    action: text('action').notNull(),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => users.id),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    // 结构化补充（合同 AuditEntry.details?: object）
+    details: text('details', { mode: 'json' }),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('audit_logs_created_at_idx').on(table.createdAt)],
+)

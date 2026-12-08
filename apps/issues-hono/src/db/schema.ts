@@ -15,6 +15,8 @@ export const users = sqliteTable('users', {
   name: text('name').notNull(),
   role: text('role', { enum: ['ADMIN', 'MEMBER', 'VIEWER'] }).notNull(),
   passwordHash: text('password_hash').notNull(),
+  // 软删除（requirements「用户管理」）：删除置时间戳，历史业务数据保留
+  deletedAt: text('deleted_at'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 })

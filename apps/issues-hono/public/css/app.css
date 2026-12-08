@@ -4,4 +4,13 @@
 @import './theme.css' layer(theme);
 @import './base.css' layer(base);
 
-/* components / features / utilities 按需新增文件后在此以 layer() 导入 */
+@import './components/button.css' layer(components);
+@import './components/card.css' layer(components);
+@import './components/input.css' layer(components);
+@import './components/message.css' layer(components);
+@import './components/table.css' layer(components);
+
+@import './features/app-shell.css' layer(features);
+@import './features/auth.css' layer(features);
+
+@import './utilities.css' layer(utilities);

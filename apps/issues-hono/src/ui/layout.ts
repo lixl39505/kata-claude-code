@@ -17,6 +17,7 @@ export function Layout(props: { title: string; user?: UserRow; children?: HtmlEs
     ? html`<header class="app-header">
         <strong>Issue 追踪</strong>
         <nav class="app-nav">
+          <a href="/projects">项目</a>
           ${props.user.role === 'ADMIN' ? html`<a href="/users">用户管理</a>` : ''}
           <a href="/profile">${props.user.name}</a>
           <form method="post" action="/logout">

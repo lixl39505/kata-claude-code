@@ -91,7 +91,7 @@ test('GET /users: ADMIN 见列表; MEMBER 403; 列表含创建表单', async () 
   assert.equal(memberView.status, 403)
 })
 
-test('GET /profile: 渲染基本信息与改密表单; MEMBER 分流到 Profile', async () => {
+test('GET /profile: 渲染基本信息与改密表单; MEMBER 首页分流到项目列表', async () => {
   const { app, cookie } = await setupWithAdmin()
   const adminView = await app.request('/profile', { headers: { cookie } })
   assert.equal(adminView.status, 200)
@@ -109,7 +109,7 @@ test('GET /profile: 渲染基本信息与改密表单; MEMBER 分流到 Profile'
   })
   const memberCookie = (memberLogin.headers.get('set-cookie') ?? '').split(';')[0]!
   const home = await app.request('/', { headers: { cookie: memberCookie } })
-  assert.equal(home.headers.get('location'), '/profile', 'MEMBER 首页分流到 Profile')
+  assert.equal(home.headers.get('location'), '/projects', '首页分流到项目列表')
 })
 
 test('POST /profile/password: 修改成功回显 notice; 失败回显 alert', async () => {

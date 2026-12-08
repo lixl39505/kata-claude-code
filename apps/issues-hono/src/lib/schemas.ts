@@ -30,6 +30,22 @@ export const ChangePasswordInput = type({
   newPassword: 'string>7',
 })
 
+export const ProjectListQuery = type({
+  // docs/api-contract.md §6：archived=true|false|all, 缺省 false
+  'archived?': "'true' | 'false' | 'all'",
+})
+
+export const CreateProjectInput = type({
+  name: 'string>0',
+  key: 'string>0',
+  'description?': 'string',
+})
+
+export const AddMemberInput = type({
+  userId: 'string>0',
+  'owner?': 'boolean',
+})
+
 /** 校验错误 → 信封 details 的逐字段形态（docs/api-contract.md §3：details 含逐字段错误）。
  * Standard Schema v1 的 issue.path 可为单键、键数组或缺省, 统一归一化为点分字符串键。 */
 export function validationDetails(issues: Iterable<{ path?: unknown; message: string }>): Record<string, string> {

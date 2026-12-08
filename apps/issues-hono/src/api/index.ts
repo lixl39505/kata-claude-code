@@ -5,6 +5,7 @@ import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
 import { AppError, ERROR_STATUS, errorBody } from '../lib/errors.ts'
 import { authRoutes } from './auth.ts'
 import { meRoutes } from './me.ts'
+import { projectRoutes } from './projects.ts'
 import { userRoutes } from './users.ts'
 import type { ApiEnv } from './types.ts'
 
@@ -32,5 +33,6 @@ export function createApiApp(db: NodeSQLiteDatabase) {
   api.route('/', authRoutes(db))
   api.route('/', userRoutes(db))
   api.route('/', meRoutes(db))
+  api.route('/', projectRoutes(db))
   return api
 }

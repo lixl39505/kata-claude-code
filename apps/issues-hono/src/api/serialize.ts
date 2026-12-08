@@ -1,6 +1,8 @@
 import type { UserRow } from '../services/auth.ts'
 import type { ProjectRow } from '../services/projects.ts'
 import type { IssueDetail } from '../services/issues.ts'
+import type { CommentDetail } from '../services/comments.ts'
+import type { AuditEntryDetail } from '../services/audit.ts'
 
 /** User 行 → 合同 User 形状（docs/api-contract.md §5）：不含密码 hash 与会话内部字段 */
 export function toUserPayload(user: UserRow) {
@@ -49,5 +51,30 @@ export function toIssuePayload(detail: IssueDetail) {
     ...toIssueSummaryPayload(detail),
     body: detail.issue.body,
     createdBy: { id: detail.createdBy.id, name: detail.createdBy.name },
+  }
+}
+
+/** 合同 Comment（docs/api-contract.md §5） */
+export function toCommentPayload(detail: CommentDetail) {
+  return {
+    id: detail.comment.id,
+    issueNumber: detail.comment.issueNumber,
+    author: { id: detail.author.id, name: detail.author.name },
+    content: detail.comment.content,
+    createdAt: detail.comment.createdAt,
+  }
+}
+
+/** 合同 AuditEntry：target 仅在存在时输出（可选字段） */
+export function toAuditEntryPayload(entry: AuditEntryDetail) {
+  return {
+    id: entry.id,
+    action: entry.action,
+    actor: { id: entry.actor.id, name: entry.actor.name },
+    ...(entry.targetType !== null && entry.targetId !== null
+      ? { target: { type: entry.targetType, id: entry.targetId } }
+      : {}),
+    ...(entry.details !== null && entry.details !== undefined ? { details: entry.details } : {}),
+    createdAt: entry.createdAt,
   }
 }

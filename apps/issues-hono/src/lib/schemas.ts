@@ -87,6 +87,10 @@ export const IssueEditInput = type({
   body: 'string',
 })
 
+export const CreateCommentInput = type({
+  content: 'string>0',
+})
+
 export const IssueListQuery = type({
   'project?': 'string>0',
   'state?': IssueState,

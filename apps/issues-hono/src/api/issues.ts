@@ -14,7 +14,8 @@ import { AppError } from '../lib/errors.ts'
 import { BatchIssuesInput, CreateIssueInput, IssueListQuery, PatchIssueInput, normalizeIssueState } from '../lib/schemas.ts'
 import { parsePagination } from '../lib/pagination.ts'
 import { requireAuth } from './middleware.ts'
-import { toIssuePayload, toIssueSummaryPayload } from './serialize.ts'
+import { toCommentPayload, toIssuePayload, toIssueSummaryPayload } from './serialize.ts'
+import { listComments } from '../services/comments.ts'
 import { validated } from './validate.ts'
 import type { ApiEnv } from './types.ts'
 
@@ -63,8 +64,16 @@ export function issueRoutes(db: NodeSQLiteDatabase) {
   })
 
   app.get('/issues/:number', guard, async (c) => {
-    const detail = await getIssue(db, c.get('user'), issueNumber(c))
-    return c.json(toIssuePayload(detail))
+    const number = issueNumber(c)
+    const detail = await getIssue(db, c.get('user'), number)
+    const payload = toIssuePayload(detail) as Record<string, unknown>
+    // include=comments 一次取全（docs/api-contract.md §6）; blocked_by / children 自 M6
+    const includes = (c.req.query('include') ?? '').split(',').map((name) => name.trim())
+    if (includes.includes('comments')) {
+      const comments = await listComments(db, c.get('user'), number, { page: 1, perPage: 10_000, offset: 0 })
+      payload.comments = comments.items.map(toCommentPayload)
+    }
+    return c.json(payload)
   })
 
   app.patch('/issues/:number', guard, validated('json', PatchIssueInput), async (c) => {

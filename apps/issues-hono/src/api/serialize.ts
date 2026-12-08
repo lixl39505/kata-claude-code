@@ -1,5 +1,6 @@
 import type { UserRow } from '../services/auth.ts'
 import type { ProjectRow } from '../services/projects.ts'
+import type { IssueDetail } from '../services/issues.ts'
 
 /** User 行 → 合同 User 形状（docs/api-contract.md §5）：不含密码 hash 与会话内部字段 */
 export function toUserPayload(user: UserRow) {
@@ -22,5 +23,31 @@ export function toProjectPayload(project: ProjectRow) {
     ...(project.description !== null ? { description: project.description } : {}),
     archived: project.archived,
     createdAt: project.createdAt,
+  }
+}
+
+/** 合同 IssueSummary（docs/api-contract.md §5）；labels 自 M6 落地前恒为空集合（roadmap M3） */
+export function toIssueSummaryPayload(detail: IssueDetail) {
+  const { issue, project, assignee } = detail
+  return {
+    number: issue.number,
+    title: issue.title,
+    state: issue.state,
+    ...(issue.closeReason !== null ? { closeReason: issue.closeReason } : {}),
+    priority: issue.priority,
+    labels: [] as string[],
+    assignee: assignee ? { id: assignee.id, name: assignee.name } : null,
+    project: { id: project.id, key: project.key, name: project.name },
+    createdAt: issue.createdAt,
+    updatedAt: issue.updatedAt,
+  }
+}
+
+/** 合同 Issue = IssueSummary + body + createdBy */
+export function toIssuePayload(detail: IssueDetail) {
+  return {
+    ...toIssueSummaryPayload(detail),
+    body: detail.issue.body,
+    createdBy: { id: detail.createdBy.id, name: detail.createdBy.name },
   }
 }

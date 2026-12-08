@@ -46,6 +46,61 @@ export const AddMemberInput = type({
   'owner?': 'boolean',
 })
 
+export const IssueState = type("'OPEN' | 'CLOSED' | 'open' | 'closed'")
+// docs/api-contract.md §5 的 IssueState 为大写, 而 §6 示例与 Tracker Doc 用小写, 两者均收
+export type IssueStateInput = typeof IssueState.infer
+
+export const CloseReason = type("'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE'")
+export type CloseReason = typeof CloseReason.infer
+
+export const Priority = type("'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW'")
+export type Priority = typeof Priority.infer
+
+export const CreateIssueInput = type({
+  project: 'string>0',
+  title: 'string>0',
+  body: 'string',
+  'priority?': Priority, // 缺省 MEDIUM
+  'assignee?': 'string', // user id | 'me'
+})
+
+export const PatchIssueInput = type({
+  'title?': 'string>0',
+  'body?': 'string',
+  'priority?': Priority,
+  'assignee?': 'string | null', // user id | 'me' | null(解除)
+  'state?': IssueState,
+  'closeReason?': CloseReason,
+})
+
+export const BatchIssuesInput = type({
+  ids: 'number>0[]',
+  patch: type({
+    'state?': IssueState,
+    'closeReason?': CloseReason,
+    'assignee?': 'string | null',
+  }),
+})
+
+export const IssueEditInput = type({
+  title: 'string>0',
+  body: 'string',
+})
+
+export const IssueListQuery = type({
+  'project?': 'string>0',
+  'state?': IssueState,
+  'assignee?': 'string>0', // user id | 'me' | 'none'
+  'priority?': Priority,
+  "sort?": "'number' | 'created_at' | 'updated_at' | 'priority'",
+  "order?": "'asc' | 'desc'",
+})
+
+/** 合同 §5 大写与 §6 / Tracker Doc 小写并存, 两轨统一归一化 */
+export function normalizeIssueState(value: 'OPEN' | 'CLOSED' | 'open' | 'closed'): 'OPEN' | 'CLOSED' {
+  return value.toUpperCase() as 'OPEN' | 'CLOSED'
+}
+
 /** 校验错误 → 信封 details 的逐字段形态（docs/api-contract.md §3：details 含逐字段错误）。
  * Standard Schema v1 的 issue.path 可为单键、键数组或缺省, 统一归一化为点分字符串键。 */
 export function validationDetails(issues: Iterable<{ path?: unknown; message: string }>): Record<string, string> {

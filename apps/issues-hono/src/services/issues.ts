@@ -1,0 +1,304 @@
+import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
+import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
+import { issues, projectMembers, projects, users } from '../db/schema.ts'
+import { AppError, type ErrorCode } from '../lib/errors.ts'
+import type { CloseReason, Priority } from '../lib/schemas.ts'
+import type { Pagination } from '../lib/pagination.ts'
+import type { UserRow } from './auth.ts'
+import type { ProjectRow } from './projects.ts'
+import { isProjectMember } from './projects.ts'
+
+/**
+ * Issue 核心（requirements「Issue」「Issue 状态」「功能/Issue」）：
+ * 二态状态机（OPEN ↔ CLOSED, closeReason 规则）、认领原子性（assignee:"me"
+ * 竞态 CONFLICT）、逐条校验批量、列表筛选 / 排序（priority 业务权重）/ 分页。
+ * labels / 阻塞边 / 子票自 M6 增量迁移补齐（roadmap M3）。
+ */
+
+export type IssueRow = typeof issues.$inferSelect
+export type IssueState = 'OPEN' | 'CLOSED'
+
+export interface IssueDetail {
+  issue: IssueRow
+  project: ProjectRow
+  assignee: UserRow | null
+  createdBy: UserRow
+}
+
+export interface CreateIssueData {
+  projectId: string
+  title: string
+  body: string
+  priority: Priority
+  /** user id | 'me'（解析为操作者） | null */
+  assignee: string | 'me' | null
+}
+
+export interface PatchIssueData {
+  title?: string
+  body?: string
+  priority?: Priority
+  assignee?: string | 'me' | null
+  state?: IssueState
+  closeReason?: CloseReason
+}
+
+export type BatchPatch = Pick<PatchIssueData, 'state' | 'closeReason' | 'assignee'>
+
+export type BatchResultItem =
+  | { number: number; ok: true; issue: IssueDetail }
+  | { number: number; ok: false; error: { code: ErrorCode; message: string } }
+
+export interface IssueFilters {
+  projectId?: string
+  state?: IssueState
+  /** user id | 'none'（无人负责桶）; 'me' 由调用方解析为当前用户 id */
+  assignee?: string | 'none'
+  priority?: Priority
+}
+
+export type SortField = 'number' | 'created_at' | 'updated_at' | 'priority'
+export type SortOrder = 'asc' | 'desc'
+
+// priority 业务权重（requirements：URGENT > HIGH > MEDIUM > LOW, 非字典序）
+const PRIORITY_RANK_SQL = sql`CASE ${issues.priority} WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END`
+
+async function userById(db: NodeSQLiteDatabase, id: string): Promise<UserRow> {
+  const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1)
+  return user! // FK 保证存在
+}
+
+async function loadIssueWithProject(db: NodeSQLiteDatabase, number: number): Promise<{ issue: IssueRow; project: ProjectRow }> {
+  const [row] = await db
+    .select({ issue: issues, project: projects })
+    .from(issues)
+    .innerJoin(projects, eq(issues.projectId, projects.id))
+    .where(eq(issues.number, number))
+    .limit(1)
+  if (!row) throw new AppError('NOT_FOUND', 'Issue 不存在')
+  return row
+}
+
+/** 可见性：ADMIN 任意; MEMBER / VIEWER 须为 Issue 所属 Project 成员, 否则统一 NOT_FOUND */
+async function assertIssueVisible(db: NodeSQLiteDatabase, actor: UserRow, project: ProjectRow): Promise<void> {
+  if (actor.role !== 'ADMIN' && !(await isProjectMember(db, project.id, actor.id))) {
+    throw new AppError('NOT_FOUND', 'Issue 不存在')
+  }
+}
+
+export async function getIssue(db: NodeSQLiteDatabase, actor: UserRow, number: number): Promise<IssueDetail> {
+  const { issue, project } = await loadIssueWithProject(db, number)
+  await assertIssueVisible(db, actor, project)
+  return {
+    issue,
+    project,
+    assignee: issue.assigneeId ? await userById(db, issue.assigneeId) : null,
+    createdBy: await userById(db, issue.createdById),
+  }
+}
+
+export async function createIssue(db: NodeSQLiteDatabase, actor: UserRow, data: CreateIssueData): Promise<IssueDetail> {
+  if (actor.role === 'VIEWER') throw new AppError('FORBIDDEN', 'VIEWER 不可创建 Issue')
+  const [project] = await db.select().from(projects).where(eq(projects.id, data.projectId)).limit(1)
+  if (!project) throw new AppError('NOT_FOUND', '项目不存在')
+  if (actor.role === 'MEMBER' && !(await isProjectMember(db, project.id, actor.id))) {
+    throw new AppError('FORBIDDEN', 'MEMBER 仅可在所属 Project 内创建 Issue')
+  }
+
+  let assigneeId: string | null = null
+  if (data.assignee !== null && data.assignee !== undefined) {
+    const target = data.assignee === 'me' ? actor.id : data.assignee
+    if (!(await isProjectMember(db, project.id, target))) {
+      throw new AppError('VALIDATION_ERROR', 'assignee 必须是该 Project 成员', {
+        assignee: 'assignee 必须是该 Project 成员',
+      })
+    }
+    assigneeId = target
+  }
+
+  const now = new Date().toISOString()
+  const [inserted] = await db
+    .insert(issues)
+    .values({
+      projectId: project.id,
+      title: data.title,
+      body: data.body,
+      state: 'OPEN',
+      closeReason: null,
+      priority: data.priority,
+      assigneeId,
+      createdById: actor.id,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning()
+  return getIssue(db, actor, inserted!.number)
+}
+
+/**
+ * 部分更新：同一请求内任一字段无权限则整体拒绝（docs/api-contract.md §6）。
+ * 状态机（requirements「Issue 状态」）：CLOSED 再关闭 → INVALID_STATE_TRANSITION;
+ * 关闭缺省 COMPLETED; 重开清空 closeReason 且不可携带; 非法 closeReason 由入口校验。
+ */
+export async function patchIssue(db: NodeSQLiteDatabase, actor: UserRow, number: number, patch: PatchIssueData): Promise<IssueDetail> {
+  const { issue, project } = await loadIssueWithProject(db, number)
+  await assertIssueVisible(db, actor, project)
+  if (actor.role === 'VIEWER') throw new AppError('FORBIDDEN', 'VIEWER 只读')
+
+  // 字段级权限（任一字段无权限则整体拒绝）
+  if (('title' in patch || 'body' in patch) && actor.role !== 'ADMIN' && issue.createdById !== actor.id) {
+    throw new AppError('FORBIDDEN', '仅创建者或 ADMIN 可编辑标题与描述')
+  }
+  // priority / assignee：ADMIN 任意, MEMBER 限所属 Project 内（可见性已保证成员关系）
+  if ('state' in patch || 'closeReason' in patch) {
+    // 状态变更：ADMIN 任意 Issue; MEMBER 仅自己负责的
+    if (actor.role !== 'ADMIN' && issue.assigneeId !== actor.id) {
+      throw new AppError('FORBIDDEN', '状态变更仅 ADMIN 或当前负责人可执行')
+    }
+  }
+
+  const updates: Partial<IssueRow> = {}
+
+  if ('title' in patch && patch.title !== undefined) updates.title = patch.title
+  if ('body' in patch && patch.body !== undefined) updates.body = patch.body
+  if ('priority' in patch && patch.priority !== undefined) updates.priority = patch.priority
+
+  if ('state' in patch) {
+    if (patch.state === 'CLOSED') {
+      if (issue.state === 'CLOSED') throw new AppError('INVALID_STATE_TRANSITION', 'Issue 已关闭')
+      updates.state = 'CLOSED'
+      // 关闭未指定 closeReason 缺省 COMPLETED
+      updates.closeReason = patch.closeReason ?? 'COMPLETED'
+    } else {
+      if (issue.state === 'OPEN') throw new AppError('INVALID_STATE_TRANSITION', 'Issue 已是开启状态')
+      if (patch.closeReason !== undefined) {
+        throw new AppError('VALIDATION_ERROR', '重开时不可携带 closeReason', {
+          closeReason: '重开时不可携带 closeReason',
+        })
+      }
+      updates.state = 'OPEN'
+      updates.closeReason = null // 重开自动清空
+    }
+  } else if ('closeReason' in patch) {
+    throw new AppError('VALIDATION_ERROR', 'closeReason 仅可与 state: CLOSED 同时提交', {
+      closeReason: '仅可与 state: CLOSED 同时提交',
+    })
+  }
+
+  const rawAssignee = 'assignee' in patch ? patch.assignee : undefined
+  if (rawAssignee !== undefined) {
+    if (rawAssignee === null) {
+      updates.assigneeId = null // 解除指派, 权限同指派他人（已过 VIEWER 关卡）
+    } else if (rawAssignee === 'me') {
+      // 认领仅在该 Issue 当前无人负责时生效; 已被指派 → CONFLICT（认领竞态）
+      if (issue.assigneeId !== null) throw new AppError('CONFLICT', '该 Issue 已有人负责')
+      updates.assigneeId = actor.id
+    } else {
+      if (!(await isProjectMember(db, project.id, rawAssignee))) {
+        throw new AppError('VALIDATION_ERROR', 'assignee 必须是该 Project 成员', {
+          assignee: 'assignee 必须是该 Project 成员',
+        })
+      }
+      updates.assigneeId = rawAssignee
+    }
+  }
+
+  if (Object.keys(updates).length === 0) {
+    throw new AppError('VALIDATION_ERROR', '至少提供一个待更新字段')
+  }
+
+  await db
+    .update(issues)
+    .set({ ...updates, updatedAt: new Date().toISOString() })
+    .where(eq(issues.number, number))
+  return getIssue(db, actor, number)
+}
+
+export async function deleteIssue(db: NodeSQLiteDatabase, actor: UserRow, number: number): Promise<void> {
+  const { project } = await loadIssueWithProject(db, number)
+  await assertIssueVisible(db, actor, project)
+  if (actor.role !== 'ADMIN') throw new AppError('FORBIDDEN', '仅 ADMIN 可删除 Issue')
+  await db.delete(issues).where(eq(issues.number, number))
+}
+
+/** 批量逐条校验：失败项进入 results, 不回滚成功项; VIEWER 整体拒绝 */
+export async function batchIssues(db: NodeSQLiteDatabase, actor: UserRow, ids: number[], patch: BatchPatch): Promise<BatchResultItem[]> {
+  if (actor.role === 'VIEWER') throw new AppError('FORBIDDEN', 'VIEWER 不可执行批量操作')
+  const results: BatchResultItem[] = []
+  for (const number of ids) {
+    try {
+      const issue = await patchIssue(db, actor, number, patch)
+      results.push({ number, ok: true, issue })
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      results.push({ number, ok: false, error: { code: error.code, message: error.message } })
+    }
+  }
+  return results
+}
+
+const assigneeUsers = alias(users, 'assignee_users')
+const createdByUsers = alias(users, 'created_by_users')
+
+export interface ListIssuesResult {
+  items: IssueDetail[]
+  total: number
+}
+
+export async function listIssues(
+  db: NodeSQLiteDatabase,
+  actor: UserRow,
+  filters: IssueFilters,
+  sort: SortField = 'number',
+  order: SortOrder = 'asc',
+  pagination: Pagination,
+): Promise<ListIssuesResult> {
+  const conditions: SQL[] = []
+  if (actor.role !== 'ADMIN') {
+    // 数据访问边界：仅所属 Project（requirements「角色与 Project 成员关系」）
+    const memberProjectIds = db
+      .select({ id: projectMembers.projectId })
+      .from(projectMembers)
+      .where(eq(projectMembers.userId, actor.id))
+    conditions.push(inArray(issues.projectId, memberProjectIds))
+  }
+  if (filters.projectId !== undefined) conditions.push(eq(issues.projectId, filters.projectId))
+  if (filters.state !== undefined) conditions.push(eq(issues.state, filters.state))
+  if (filters.assignee === 'none') conditions.push(isNull(issues.assigneeId))
+  else if (filters.assignee !== undefined) conditions.push(eq(issues.assigneeId, filters.assignee))
+  if (filters.priority !== undefined) conditions.push(eq(issues.priority, filters.priority))
+  const where = conditions.length > 0 ? and(...conditions) : undefined
+
+  const direction = order === 'desc' ? desc : asc
+  const primary =
+    sort === 'priority'
+      ? direction(PRIORITY_RANK_SQL)
+      : sort === 'created_at'
+        ? direction(issues.createdAt)
+        : sort === 'updated_at'
+          ? direction(issues.updatedAt)
+          : direction(issues.number)
+
+  const rows = await db
+    .select({ issue: issues, project: projects, assignee: assigneeUsers, createdBy: createdByUsers })
+    .from(issues)
+    .innerJoin(projects, eq(issues.projectId, projects.id))
+    .leftJoin(assigneeUsers, eq(issues.assigneeId, assigneeUsers.id))
+    .innerJoin(createdByUsers, eq(issues.createdById, createdByUsers.id))
+    .where(where)
+    .orderBy(primary, asc(issues.number)) // 稳定序: number 升序兜底
+    .limit(pagination.perPage)
+    .offset(pagination.offset)
+  const [row] = await db.select({ n: count() }).from(issues).where(where)
+
+  return {
+    items: rows.map((entry) => ({
+      issue: entry.issue,
+      project: entry.project,
+      assignee: entry.assignee,
+      createdBy: entry.createdBy,
+    })),
+    total: row!.n,
+  }
+}

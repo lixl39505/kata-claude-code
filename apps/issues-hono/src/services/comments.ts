@@ -7,6 +7,7 @@ import type { Pagination } from '../lib/pagination.ts'
 import type { UserRow } from './auth.ts'
 import { isProjectMember } from './projects.ts'
 import { getIssueAccess, requireIssueExists } from './issues.ts'
+import { createMentionNotifications } from './notifications.ts'
 import { recordAudit } from './audit.ts'
 
 /**
@@ -40,6 +41,7 @@ export async function createComment(db: NodeSQLiteDatabase, actor: UserRow, issu
     createdAt: new Date().toISOString(),
   }
   await db.insert(comments).values(row)
+  await createMentionNotifications(db, actor, issueNumber, row.id, content)
   return { comment: row, author: actor }
 }
 

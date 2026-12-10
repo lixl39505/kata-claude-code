@@ -8,6 +8,7 @@ import type { Pagination } from '../lib/pagination.ts'
 import type { UserRow } from './auth.ts'
 import type { ProjectRow } from './projects.ts'
 import { isProjectMember } from './projects.ts'
+import { createAssigneeNotification } from './notifications.ts'
 import { recordAudit } from './audit.ts'
 
 /**
@@ -147,6 +148,8 @@ export async function createIssue(db: NodeSQLiteDatabase, actor: UserRow, data: 
     })
     .returning()
   await recordAudit(db, actor, 'ISSUE_CREATED', { type: 'issue', id: String(inserted!.number) })
+  // 指派变更含创建时直接指派（requirements「通知」; 自指派由通知服务自行跳过）
+  if (assigneeId !== null) await createAssigneeNotification(db, actor, inserted!.number, assigneeId)
   return getIssue(db, actor, inserted!.number)
 }
 
@@ -257,6 +260,11 @@ async function applyIssuePatch(db: NodeSQLiteDatabase, actor: UserRow, number: n
     .update(issues)
     .set({ ...updates, updatedAt: new Date().toISOString() })
     .where(eq(issues.number, number))
+  // 指派变更 → ASSIGNEE_CHANGED 通知（patchIssue 与 batchIssues 共用本路径;
+  // 解除指派 / 自指派分别以 null / 通知服务守卫排除, requirements「通知」）
+  if (updates.assigneeId !== undefined && updates.assigneeId !== issue.assigneeId && updates.assigneeId !== null) {
+    await createAssigneeNotification(db, actor, number, updates.assigneeId)
+  }
   const after = await getIssue(db, actor, number)
   return { before: issue, after }
 }

@@ -3,6 +3,8 @@ import type { ProjectRow } from '../services/projects.ts'
 import type { IssueDetail } from '../services/issues.ts'
 import type { CommentDetail } from '../services/comments.ts'
 import type { AuditEntryDetail } from '../services/audit.ts'
+import type { NotificationRow } from '../services/notifications.ts'
+import type { SavedViewRow } from '../services/saved-views.ts'
 
 /** User 行 → 合同 User 形状（docs/api-contract.md §5）：不含密码 hash 与会话内部字段 */
 export function toUserPayload(user: UserRow) {
@@ -76,5 +78,27 @@ export function toAuditEntryPayload(entry: AuditEntryDetail) {
       : {}),
     ...(entry.details !== null && entry.details !== undefined ? { details: entry.details } : {}),
     createdAt: entry.createdAt,
+  }
+}
+
+/** 合同 Notification（docs/api-contract.md §5）：commentId 仅 MENTION 携带（评论锚点） */
+export function toNotificationPayload(row: NotificationRow) {
+  return {
+    id: row.id,
+    type: row.type,
+    issueNumber: row.issueNumber,
+    ...(row.commentId !== null ? { commentId: row.commentId } : {}),
+    read: row.read,
+    createdAt: row.createdAt,
+  }
+}
+
+/** 合同 SavedView：query 为存储的参数对象 */
+export function toSavedViewPayload(row: SavedViewRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    query: row.query,
+    createdAt: row.createdAt,
   }
 }

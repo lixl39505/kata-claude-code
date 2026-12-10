@@ -6,9 +6,12 @@ import { AppError, ERROR_STATUS, errorBody } from '../lib/errors.ts'
 import { auditRoutes } from './audit.ts'
 import { authRoutes } from './auth.ts'
 import { commentRoutes } from './comments.ts'
+import { dashboardRoutes } from './dashboard.ts'
 import { issueRoutes } from './issues.ts'
 import { meRoutes } from './me.ts'
+import { notificationRoutes } from './notifications.ts'
 import { projectRoutes } from './projects.ts'
+import { savedViewRoutes } from './saved-views.ts'
 import { userRoutes } from './users.ts'
 import type { ApiEnv } from './types.ts'
 
@@ -40,5 +43,8 @@ export function createApiApp(db: NodeSQLiteDatabase) {
   api.route('/', issueRoutes(db))
   api.route('/', commentRoutes(db))
   api.route('/', auditRoutes(db))
+  api.route('/', notificationRoutes(db))
+  api.route('/', savedViewRoutes(db))
+  api.route('/', dashboardRoutes(db))
   return api
 }

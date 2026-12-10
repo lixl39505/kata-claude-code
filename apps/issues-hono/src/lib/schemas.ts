@@ -91,6 +91,25 @@ export const CreateCommentInput = type({
   content: 'string>0',
 })
 
+/** Saved View 存储的合法 issues 列表参数集合（合同 §5：对象形式; 分页与 labels / no_open_blockers 不在其列） */
+export const SavedViewQuery = type({
+  'project?': 'string>0',
+  'state?': IssueState,
+  'assignee?': 'string>0',
+  'priority?': Priority,
+  "sort?": "'number' | 'created_at' | 'updated_at' | 'priority'",
+  "order?": "'asc' | 'desc'",
+})
+
+export const CreateSavedViewInput = type({
+  name: 'string>0',
+  query: SavedViewQuery,
+})
+
+export const BatchReadNotificationsInput = type({
+  ids: type('string>0[]').atLeastLength(1),
+})
+
 export const IssueListQuery = type({
   'project?': 'string>0',
   'state?': IssueState,

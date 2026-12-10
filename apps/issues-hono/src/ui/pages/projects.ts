@@ -5,10 +5,11 @@ import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 
 /** 项目列表（requirements「项目」）：ADMIN 见全部, MEMBER / VIEWER 仅所属; ADMIN 可创建 */
-export function projectsPage(props: { user: UserRow; items: ProjectRow[]; error?: string; notice?: string }) {
+export function projectsPage(props: { user: UserRow; unreadCount?: number; items: ProjectRow[]; error?: string; notice?: string }) {
   return Layout({
     title: '项目',
     user: props.user,
+    unreadCount: props.unreadCount,
     children: html`<main class="page">
       <h1>项目</h1>
       ${props.error ? html`<p class="alert" role="alert">${props.error}</p>` : ''}
@@ -64,6 +65,7 @@ export function projectDetailPage(props: {
   project: ProjectRow
   members: Array<{ user: UserRow; owner: boolean }>
   candidates: UserRow[]
+  unreadCount?: number
   error?: string
   notice?: string
 }) {
@@ -72,6 +74,7 @@ export function projectDetailPage(props: {
   return Layout({
     title: project.name,
     user,
+    unreadCount: props.unreadCount,
     children: html`<main class="page">
       <p><a href="/projects">← 项目列表</a></p>
       <h1>${project.name} ${project.archived ? html`<span class="badge" data-tone="danger">已归档</span>` : ''}</h1>

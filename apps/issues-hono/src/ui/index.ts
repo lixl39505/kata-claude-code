@@ -54,6 +54,17 @@ import { auditLogsPage } from './pages/audit.ts'
 import { createComment, deleteComment, listComments } from '../services/comments.ts'
 import { listAuditLogs } from '../services/audit.ts'
 import { CreateCommentInput } from '../lib/schemas.ts'
+import {
+  countUnreadNotifications,
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../services/notifications.ts'
+import { createSavedView, deleteSavedView, listSavedViews, parseSavedViewQuery } from '../services/saved-views.ts'
+import { getDashboard } from '../services/dashboard.ts'
+import { CreateSavedViewInput } from '../lib/schemas.ts'
+import { notificationsPage } from './pages/notifications.ts'
+import { dashboardPage } from './pages/dashboard.ts'
 
 /** htmx 服务端渲染子应用（docs/architecture.md §3–§4）：只认会话 cookie, 表单服务端校验 */
 export function createUiApp(db: NodeSQLiteDatabase) {
@@ -66,12 +77,14 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     const user = sessionId ? await getSessionUser(db, sessionId) : null
     if (!user) return c.redirect('/login')
     c.set('user', user)
+    // 顶部导航未读角标（roadmap M5）：一次 COUNT, 各页面数据带入 Layout
+    c.set('unreadCount', await countUnreadNotifications(db, user.id))
     await next()
   })
 
   const requireAdmin = createMiddleware<UiEnv>(async (c, next) => {
     if (c.get('user').role !== 'ADMIN') {
-      return c.html(Layout({ title: '无权访问', user: c.get('user'), children: html`<main class="page"><p class="alert" role="alert">仅 ADMIN 可访问用户管理。</p></main>` }), 403)
+      return c.html(Layout({ title: '无权访问', user: c.get('user'), unreadCount: c.get('unreadCount'), children: html`<main class="page"><p class="alert" role="alert">仅 ADMIN 可访问用户管理。</p></main>` }), 403)
     }
     await next()
   })
@@ -279,7 +292,18 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       ;({ items, total } = await fetchPage(pages))
     }
     const projects = (await listProjects(db, user, { page: 1, perPage, offset: 0 }, 'all')).items
-    return { user, items, total, query, projects, notice: banner?.notice, error: banner?.error }
+    const savedViews = (await listSavedViews(db, user, { page: 1, perPage, offset: 0 })).items
+    return {
+      user,
+      items,
+      total,
+      query,
+      projects,
+      savedViews,
+      unreadCount: c.get('unreadCount'),
+      notice: banner?.notice,
+      error: banner?.error,
+    }
   }
 
   app.get('/issues', requireSession, async (c) => {
@@ -332,7 +356,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
   /** VIEWER 只读, 不提供创建入口 */
   function renderForbidden(c: Context<UiEnv, string>, message: string): Response | Promise<Response> {
     c.status(403)
-    return c.html(Layout({ title: '无权访问', user: c.get('user'), children: html`<main class="page"><p class="alert" role="alert">${message}</p></main>` }))
+    return c.html(Layout({ title: '无权访问', user: c.get('user'), unreadCount: c.get('unreadCount'), children: html`<main class="page"><p class="alert" role="alert">${message}</p></main>` }))
   }
 
   app.get('/issues/new', requireSession, async (c) => {
@@ -343,7 +367,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     const members = selected
       ? (await listMembers(db, user, selected.id, { page: 1, perPage, offset: 0 })).items.map((entry) => entry.user)
       : []
-    return c.html(newIssuePage({ user, projects, selectedProject: selected, members }))
+    return c.html(newIssuePage({ user, projects, selectedProject: selected, members, unreadCount: c.get('unreadCount') }))
   })
 
   app.post('/issues', requireSession, async (c) => {
@@ -378,6 +402,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
           projects,
           selectedProject: projects.find((project) => project.id === String(form.project)) ?? null,
           members: [],
+          unreadCount: c.get('unreadCount'),
           values,
           error: error.message,
         }),
@@ -391,7 +416,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       (entry) => entry.user,
     )
     const comments = (await listComments(db, c.get('user'), number, { page: 1, perPage, offset: 0 })).items
-    return c.html(issueDetailPage({ user: c.get('user'), detail, members, comments, error: banner?.error, notice: banner?.notice }))
+    return c.html(issueDetailPage({ user: c.get('user'), detail, members, comments, unreadCount: c.get('unreadCount'), error: banner?.error, notice: banner?.notice }))
   }
 
   /** 评论区片段请求（§6 模式 4 变体：target 为 comments-region） */
@@ -444,12 +469,112 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1
     try {
       const { items, total } = await listAuditLogs(db, c.get('user'), { page, perPage, offset: (page - 1) * perPage })
-      return c.html(auditLogsPage({ user: c.get('user'), items, total, page, perPage }))
+      return c.html(auditLogsPage({ user: c.get('user'), items, total, page, perPage, unreadCount: c.get('unreadCount') }))
     } catch (error) {
       return renderAppError(c, error, () =>
         c.html(Layout({ title: '审计日志', user: c.get('user'), children: html`<main class="page"><p class="alert" role="alert">仅 ADMIN 与 VIEWER 可查看审计日志。</p></main>` })),
       )
     }
+  })
+
+  // ---- 通知（roadmap M5 UI：列表 + 角标 + 已读, MPA 导航不涉 htmx）----
+
+  app.get('/notifications', requireSession, async (c) => {
+    const params = new URL(c.req.url).searchParams
+    const pageRaw = Number(params.get('page'))
+    const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1
+    const { items, total } = await listNotifications(db, c.get('user'), { page, perPage: 20, offset: (page - 1) * 20 })
+    return c.html(
+      notificationsPage({ user: c.get('user'), items, total, unreadCount: c.get('unreadCount'), page, perPage: 20 }),
+    )
+  })
+
+  app.post('/notifications/:id/read', requireSession, async (c) => {
+    try {
+      await markNotificationRead(db, c.get('user'), c.req.param('id'))
+      return c.redirect('/notifications')
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      c.status(ERROR_STATUS[error.code] as StatusCode)
+      return c.html(
+        Layout({
+          title: '通知不存在',
+          user: c.get('user'),
+          unreadCount: c.get('unreadCount'),
+          children: html`<main class="page"><p class="alert" role="alert">通知不存在或无权访问。</p></main>`,
+        }),
+      )
+    }
+  })
+
+  app.post('/notifications/read-all', requireSession, async (c) => {
+    await markAllNotificationsRead(db, c.get('user'))
+    return c.redirect('/notifications')
+  })
+
+  // ---- Dashboard（roadmap M5 UI：统计卡片 + 范围切换）----
+
+  app.get('/dashboard', requireSession, async (c) => {
+    const user = c.get('user')
+    const projectId = c.req.query('project') || undefined
+    try {
+      const stats = await getDashboard(db, user, projectId)
+      const projects = (await listProjects(db, user, { page: 1, perPage, offset: 0 }, 'all')).items
+      return c.html(dashboardPage({ user, stats, projects, selectedProjectId: projectId, unreadCount: c.get('unreadCount') }))
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error
+      c.status(404)
+      return c.html(
+        Layout({
+          title: '项目不存在',
+          user,
+          unreadCount: c.get('unreadCount'),
+          children: html`<main class="page"><p class="alert" role="alert">项目不存在或无权访问。</p></main>`,
+        }),
+      )
+    }
+  })
+
+  // ---- Saved Views（roadmap M5 UI：保存当前筛选 / 删除, region 交换）----
+
+  app.post('/saved-views', requireSession, async (c) => {
+    const user = c.get('user')
+    const form = await c.req.parseBody()
+    let notice: string | undefined
+    let error: string | undefined
+    try {
+      const raw: Record<string, unknown> = {}
+      for (const key of ['project', 'state', 'assignee', 'priority', 'sort', 'order']) {
+        const value = form[key]
+        if (value !== undefined && String(value) !== '') raw[key] = String(value)
+      }
+      // 两轨同一校验（API 走 validated, UI 表单服务端校验同一 schema）
+      const parsed = CreateSavedViewInput({ name: String(form.name ?? '').trim(), query: raw })
+      if (parsed instanceof ArkErrors) throw new AppError('VALIDATION_ERROR', '输入不合法', validationDetails(parsed))
+      const view = await createSavedView(db, user, parsed.name, parseSavedViewQuery(parsed.query))
+      notice = `视图「${view.name}」已保存`
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e
+      c.status(ERROR_STATUS[e.code] as StatusCode)
+      error = e.message
+    }
+    if (isRegionRequest(c)) return c.html(issueRegion(await issueListData(c, { notice, error })))
+    return c.redirect('/issues')
+  })
+
+  app.post('/saved-views/:id/delete', requireSession, async (c) => {
+    let notice: string | undefined
+    let error: string | undefined
+    try {
+      await deleteSavedView(db, c.get('user'), c.req.param('id'))
+      notice = '视图已删除'
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      c.status(ERROR_STATUS[error.code] as StatusCode)
+      error = error.message
+    }
+    if (isRegionRequest(c)) return c.html(issueRegion(await issueListData(c, { notice, error })))
+    return c.redirect('/issues')
   })
 
   function renderIssueNotFound(c: Context<UiEnv, string>, error: unknown): Response | Promise<Response> {
@@ -459,6 +584,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       Layout({
         title: 'Issue 不存在',
         user: c.get('user'),
+        unreadCount: c.get('unreadCount'),
         children: html`<main class="page"><p class="alert" role="alert">Issue 不存在或无权访问。</p></main>`,
       }),
     )
@@ -547,7 +673,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
 
   // ---- Profile（全角色）----
 
-  app.get('/profile', requireSession, (c) => c.html(profilePage({ user: c.get('user') })))
+  app.get('/profile', requireSession, (c) => c.html(profilePage({ user: c.get('user'), unreadCount: c.get('unreadCount') })))
 
   app.post('/profile/password', requireSession, async (c) => {
     const form = await c.req.parseBody()
@@ -559,11 +685,11 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       })
       if (parsed instanceof ArkErrors) throw new AppError('VALIDATION_ERROR', '输入不合法', validationDetails(parsed))
       await changeOwnPassword(db, user.id, parsed.currentPassword, parsed.newPassword)
-      return c.html(profilePage({ user, notice: '密码已修改' }))
+      return c.html(profilePage({ user, unreadCount: c.get('unreadCount'), notice: '密码已修改' }))
     } catch (error) {
       if (error instanceof AppError) {
         c.status(ERROR_STATUS[error.code] as StatusCode)
-        return c.html(profilePage({ user, error: error.message }))
+        return c.html(profilePage({ user, unreadCount: c.get('unreadCount'), error: error.message }))
       }
       throw error
     }
@@ -571,12 +697,12 @@ export function createUiApp(db: NodeSQLiteDatabase) {
 
   async function renderUsers(c: Context<UiEnv, string>, banner?: { error?: string }) {
     const { items } = await listUsers(db, c.get('user'), { page: 1, perPage, offset: 0 })
-    return c.html(usersPage({ user: c.get('user'), items, error: banner?.error }))
+    return c.html(usersPage({ user: c.get('user'), items, unreadCount: c.get('unreadCount'), error: banner?.error }))
   }
 
   async function renderProjects(c: Context<UiEnv, string>, banner?: { error?: string }) {
     const { items } = await listProjects(db, c.get('user'), { page: 1, perPage, offset: 0 }, false)
-    return c.html(projectsPage({ user: c.get('user'), items, error: banner?.error }))
+    return c.html(projectsPage({ user: c.get('user'), items, unreadCount: c.get('unreadCount'), error: banner?.error }))
   }
 
   async function renderProjectDetail(c: Context<UiEnv, string>, projectId: string, banner?: { error?: string; notice?: string }) {
@@ -587,7 +713,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       c.get('user').role === 'ADMIN'
         ? (await listUsers(db, c.get('user'), { page: 1, perPage, offset: 0 })).items.filter((candidate) => !memberIds.has(candidate.id))
         : []
-    return c.html(projectDetailPage({ user: c.get('user'), project, members, candidates, error: banner?.error, notice: banner?.notice }))
+    return c.html(projectDetailPage({ user: c.get('user'), project, members, candidates, unreadCount: c.get('unreadCount'), error: banner?.error, notice: banner?.notice }))
   }
 
   /** 项目对当前用户不可见或不存在：统一 404 页（不泄露存在性） */
@@ -598,6 +724,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       Layout({
         title: '项目不存在',
         user: c.get('user'),
+        unreadCount: c.get('unreadCount'),
         children: html`<main class="page"><p class="alert" role="alert">项目不存在或无权访问。</p></main>`,
       }),
     )
@@ -623,5 +750,5 @@ export function createUiApp(db: NodeSQLiteDatabase) {
 }
 
 interface UiEnv {
-  Variables: { user: UserRow }
+  Variables: { user: UserRow; unreadCount: number }
 }

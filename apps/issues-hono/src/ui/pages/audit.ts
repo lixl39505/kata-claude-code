@@ -11,6 +11,7 @@ export function auditLogsPage(props: {
   total: number
   page: number
   perPage: number
+  unreadCount?: number
   error?: string
 }): HtmlEscapedString | Promise<HtmlEscapedString> {
   const pages = Math.max(1, Math.ceil(props.total / props.perPage))
@@ -19,6 +20,7 @@ export function auditLogsPage(props: {
   return Layout({
     title: '审计日志',
     user: props.user,
+    unreadCount: props.unreadCount,
     children: html`<main class="page">
       <h1>审计日志</h1>
       ${props.error ? html`<p class="alert" role="alert">${props.error}</p>` : ''}

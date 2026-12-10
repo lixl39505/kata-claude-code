@@ -7,10 +7,11 @@ import type { UserRow } from '../../services/auth.ts'
 const ROLES = ['ADMIN', 'MEMBER', 'VIEWER'] as const
 
 /** 用户管理页（requirements「用户管理」）：列表 / 创建 / 角色变更 / 软删除 / 重置密码 */
-export function usersPage(props: { user: UserRow; items: UserRow[]; error?: string; notice?: string }) {
+export function usersPage(props: { user: UserRow; unreadCount?: number; items: UserRow[]; error?: string; notice?: string }) {
   return Layout({
     title: '用户管理',
     user: props.user,
+    unreadCount: props.unreadCount,
     children: html`<main class="page">
       <h1>用户管理</h1>
       ${props.error ? html`<p class="alert" role="alert">${props.error}</p>` : ''}

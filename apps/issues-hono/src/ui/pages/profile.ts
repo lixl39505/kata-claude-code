@@ -3,10 +3,11 @@ import { Layout } from '../layout.ts'
 import type { UserRow } from '../../services/auth.ts'
 
 /** Profile（requirements「Profile」）：基本信息只读 + 修改自己的密码 */
-export function profilePage(props: { user: UserRow; error?: string; notice?: string }) {
+export function profilePage(props: { user: UserRow; unreadCount?: number; error?: string; notice?: string }) {
   return Layout({
     title: 'Profile',
     user: props.user,
+    unreadCount: props.unreadCount,
     children: html`<main class="page">
       <h1>Profile</h1>
       ${props.error ? html`<p class="alert" role="alert">${props.error}</p>` : ''}

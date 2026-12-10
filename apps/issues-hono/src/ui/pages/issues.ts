@@ -5,11 +5,13 @@ import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 import type { IssueDetail, IssueFilters, SortField, SortOrder } from '../../services/issues.ts'
 import type { CommentDetail } from '../../services/comments.ts'
+import type { SavedViewRow } from '../../services/saved-views.ts'
 
 /**
- * Issue 列表页 / 详情页 / 创建表单（roadmap M3 UI）。
+ * Issue 列表页 / 详情页 / 创建表单（roadmap M3 UI, M5 增 Saved View 区块）。
  * 列表遵循 docs/architecture.md §6 八条模式：单一交换区 #issue-region、
- * URL 唯一事实来源（hx-push-url）、服务端钳制分页、批量工具栏同 form。
+ * URL 唯一事实来源（hx-push-url）、服务端钳制分页、批量工具栏同 form;
+ * region 目标一律 hx-swap="outerHTML"（响应含 region 根元素, 同评论区 M4 先例）。
  */
 
 export const PRIORITIES = ['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as const
@@ -32,6 +34,8 @@ export interface ListData {
   total: number
   query: ListQuery
   projects: ProjectRow[]
+  savedViews: SavedViewRow[]
+  unreadCount?: number
   notice?: string
   error?: string
 }
@@ -41,6 +45,7 @@ export function issuesPage(data: ListData): HtmlEscapedString | Promise<HtmlEsca
   return Layout({
     title: 'Issues',
     user: data.user,
+    unreadCount: data.unreadCount,
     children: html`<main class="page">
       <div class="issue-header">
         <h1>Issues</h1>
@@ -67,11 +72,13 @@ export function issueRegion(data: ListData): HtmlEscapedString | Promise<HtmlEsc
           href="${preset.href}"
           hx-get="${preset.href}"
           hx-target="#issue-region"
+          hx-swap="outerHTML"
           hx-push-url="true"
           >${preset.label}</a
         >`,
       )}
     </nav>
+    ${savedViewsBlock(data)}
     ${data.notice ? html`<p class="notice" role="status">${data.notice}</p>` : ''}
     ${data.error ? html`<p class="alert" role="alert">${data.error}</p>` : ''}
     <div class="filters" data-filter-group>
@@ -127,6 +134,63 @@ export function issueRegion(data: ListData): HtmlEscapedString | Promise<HtmlEsc
   </div>`
 }
 
+/**
+ * Saved View 区块（§6 模式 7）：使用 = preset 同机制 + 预填查询参数;
+ * 保存 = 表单携带当前筛选, 删除 = 同 region 交换。
+ */
+function savedViewsBlock(data: ListData): HtmlEscapedString | Promise<HtmlEscapedString> {
+  return html`<div class="saved-views">
+    ${data.savedViews.map((view) => html`<span class="saved-view">
+      <a href="${savedViewHref(view)}"
+        hx-get="${savedViewHref(view)}"
+        hx-target="#issue-region"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        >${view.name}</a
+      >
+      <button
+        class="button"
+        data-variant="outline"
+        type="button"
+        hx-post="/saved-views/${view.id}/delete"
+        hx-target="#issue-region"
+        hx-swap="outerHTML"
+        aria-label="删除视图 ${view.name}"
+      >删</button>
+    </span>`)}
+    <form class="inline-form" hx-post="/saved-views" hx-target="#issue-region" hx-swap="outerHTML">
+      <input name="name" placeholder="保存当前视图为…" aria-label="视图名称" required>
+      ${hiddenQueryInputs(data.query)}
+      <button class="button" data-variant="outline" type="submit">保存视图</button>
+    </form>
+  </div>`
+}
+
+/** 视图链接：query 对象 → /issues 查询串（缺省键不携带） */
+function savedViewHref(view: SavedViewRow): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(view.query as Record<string, unknown>)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
+  }
+  const serialized = params.toString()
+  return `/issues${serialized ? `?${serialized}` : ''}`
+}
+
+/** 当前筛选 → 隐藏域（仅非缺省键, 与 savedViewHref 同一序列化口径） */
+function hiddenQueryInputs(query: ListQuery): HtmlEscapedString | Promise<HtmlEscapedString> {
+  const values: Array<[string, string | undefined]> = [
+    ['project', query.project],
+    ['state', query.state === 'OPEN' ? 'open' : query.state === 'CLOSED' ? 'closed' : undefined],
+    ['assignee', query.assignee],
+    ['priority', query.priority],
+    ['sort', query.sort !== 'number' ? query.sort : undefined],
+    ['order', query.order !== 'asc' || query.sort !== 'number' ? query.order : undefined],
+  ]
+  return html`${values.map(
+    ([name, value]) => (value ? html`<input type="hidden" name="${name}" value="${value}">` : ''),
+  )}`
+}
+
 /** 筛选控件：change 即整组查询（URL 为唯一事实来源, §6 模式 2） */
 function filterSelect(
   name: string,
@@ -136,7 +200,7 @@ function filterSelect(
 ): HtmlEscapedString | Promise<HtmlEscapedString> {
   return html`<label class="filter">
     <span>${label}</span>
-    <select name="${name}" data-filter hx-get="/issues" hx-include="[data-filter]" hx-target="#issue-region" hx-push-url="true">
+    <select name="${name}" data-filter hx-get="/issues" hx-include="[data-filter]" hx-target="#issue-region" hx-swap="outerHTML" hx-push-url="true">
       ${options.map(
         (option) =>
           option.value === current
@@ -152,12 +216,12 @@ function sortLink(field: SortField, label: string, query: ListQuery): HtmlEscape
   const nextOrder: SortOrder = query.sort === field && query.order === 'asc' ? 'desc' : 'asc'
   const href = buildQueryUrl(query, { sort: field, order: nextOrder })
   const indicator = query.sort === field ? (query.order === 'asc' ? ' ↑' : ' ↓') : ''
-  return html`<a href="${href}" hx-get="${href}" hx-target="#issue-region" hx-push-url="true">${label}${indicator}</a>`
+  return html`<a href="${href}" hx-get="${href}" hx-target="#issue-region" hx-swap="outerHTML" hx-push-url="true">${label}${indicator}</a>`
 }
 
 function pageLink(query: ListQuery, page: number, label: string): HtmlEscapedString | Promise<HtmlEscapedString> {
   const href = buildQueryUrl(query, { page: String(page) })
-  return html`<a href="${href}" hx-get="${href}" hx-target="#issue-region" hx-push-url="true">${label}</a>`
+  return html`<a href="${href}" hx-get="${href}" hx-target="#issue-region" hx-swap="outerHTML" hx-push-url="true">${label}</a>`
 }
 
 export function buildQueryUrl(query: ListQuery, overrides: Record<string, string>): string {
@@ -222,6 +286,7 @@ export interface DetailData {
   detail: IssueDetail
   members: UserRow[]
   comments: CommentDetail[]
+  unreadCount?: number
   error?: string
   notice?: string
 }
@@ -237,6 +302,7 @@ export function issueDetailPage(data: DetailData): HtmlEscapedString | Promise<H
   return Layout({
     title: `#${issue.number} ${issue.title}`,
     user,
+    unreadCount: data.unreadCount,
     children: html`<main class="page">
       <p><a href="/issues">← Issues</a></p>
       <div class="issue-header">
@@ -393,6 +459,7 @@ export interface NewIssueData {
   projects: ProjectRow[]
   selectedProject: ProjectRow | null
   members: UserRow[]
+  unreadCount?: number
   values?: { title?: string; body?: string; priority?: string }
   error?: string
 }
@@ -402,6 +469,7 @@ export function newIssuePage(data: NewIssueData): HtmlEscapedString | Promise<Ht
   return Layout({
     title: '新建 Issue',
     user: data.user,
+    unreadCount: data.unreadCount,
     children: html`<main class="page">
       <p><a href="/issues">← Issues</a></p>
       <section class="card">

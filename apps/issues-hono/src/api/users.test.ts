@@ -30,7 +30,7 @@ async function insertUser(session: Session, overrides: Partial<typeof users.$inf
   const row = {
     id: crypto.randomUUID(),
     email: `${crypto.randomUUID()}@x.dev`,
-    name: 'Test User',
+    name: overrides.name ?? `Test ${crypto.randomUUID().slice(0, 8)}`,
     role: 'MEMBER',
     passwordHash: await hashPassword('password-8a'),
     deletedAt: null,

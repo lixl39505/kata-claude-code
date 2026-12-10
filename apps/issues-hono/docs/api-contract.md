@@ -197,7 +197,7 @@ Bearer 与会话在所有端点等价接受；`auth/me` 对两类凭证返回同
 | 端点 | 请求 | 响应 | 错误 |
 |---|---|---|---|
 | `GET /users` | 分页参数 | `200` + `Page<User>` | `403`（非 ADMIN） |
-| `POST /users` | `{ name, email, role, password }` | `201` + `User` | `400`（email 格式 / 密码 < 8 字符 / role 非法）；`409`（email 已存在） |
+| `POST /users` | `{ name, email, role, password }` | `201` + `User` | `400`（email 格式 / 密码 < 8 字符 / role 非法）；`409`（email 或 name 已存在） |
 | `PATCH /users/:id/role` | `{ role }` | `200` + `User` | `403`（降级最后一名 ADMIN / 降级 Bootstrap Admin）；`404` |
 | `DELETE /users/:id` | — | `204`（软删除） | `403`（目标为 Bootstrap Admin / 登录管理员自己 / 最后一名 ADMIN）；`404` |
 | `POST /users/:id/reset-password` | `{ newPassword }` | `204` | `403`（目标为 Bootstrap Admin，其密码仅本人可改）；`400`（密码 < 8 字符）；`404` |

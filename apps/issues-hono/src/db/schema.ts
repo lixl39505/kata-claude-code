@@ -12,7 +12,8 @@ export type Role = 'ADMIN' | 'MEMBER' | 'VIEWER'
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
-  name: text('name').notNull(),
+  // name 组织内唯一（requirements「User」规则, @提及与展示依赖 name 定位用户）
+  name: text('name').notNull().unique(),
   role: text('role', { enum: ['ADMIN', 'MEMBER', 'VIEWER'] }).notNull(),
   passwordHash: text('password_hash').notNull(),
   // 软删除（requirements「用户管理」）：删除置时间戳，历史业务数据保留
@@ -129,4 +130,43 @@ export const auditLogs = sqliteTable(
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('audit_logs_created_at_idx').on(table.createdAt)],
+)
+
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // 仅两类（requirements「通知」）：评论 @ 提及 / 指派变更
+    type: text('type', { enum: ['MENTION', 'ASSIGNEE_CHANGED'] }).notNull(),
+    issueNumber: integer('issue_number')
+      .notNull()
+      .references(() => issues.number, { onDelete: 'cascade' }),
+    // MENTION 携带评论锚点（comment-<id>）; ASSIGNEE_CHANGED 为 null。
+    // 不设 FK：评论删除后通知保留, 跳转按 Issue 详情统一状态兜底（requirements「通知」）
+    commentId: text('comment_id'),
+    read: integer('read', { mode: 'boolean' }).notNull().default(false),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('notifications_user_id_idx').on(table.userId),
+    index('notifications_issue_number_idx').on(table.issueNumber),
+  ],
+)
+
+export const savedViews = sqliteTable(
+  'saved_views',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    // 合法 issues 列表参数集合（对象形式, docs/api-contract.md §5 SavedView.query）
+    query: text('query', { mode: 'json' }).notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('saved_views_user_id_idx').on(table.userId)],
 )

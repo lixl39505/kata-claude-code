@@ -5,7 +5,7 @@ import { createDbClient } from '../db/client.ts'
 import { migrate } from '../db/migrate.ts'
 import { ensureBootstrapAdmin } from '../db/seed.ts'
 import { hashPassword, verifyPassword } from '../lib/hash.ts'
-import { sessions, users } from '../db/schema.ts'
+import { issues, notifications, projects, savedViews, sessions, users } from '../db/schema.ts'
 import { login } from './auth.ts'
 import type { UserRow } from './auth.ts'
 import {
@@ -30,7 +30,7 @@ async function insertUser(db: Parameters<typeof createUser>[0], overrides: Parti
   const row: UserRow = {
     id: overrides.id ?? crypto.randomUUID(),
     email: overrides.email ?? `${crypto.randomUUID()}@x.dev`,
-    name: overrides.name ?? 'Test User',
+    name: overrides.name ?? `Test ${crypto.randomUUID().slice(0, 8)}`,
     role: overrides.role ?? 'MEMBER',
     passwordHash: overrides.passwordHash ?? (await hashPassword('password-8a')),
     deletedAt: overrides.deletedAt ?? null,
@@ -77,6 +77,21 @@ test('createUser: 邮箱已存在 → CONFLICT', async () => {
   await assert.rejects(
     createUser(db, admin, { name: 'Dup', email: 'admin', role: 'VIEWER', password: 'password-8a' }),
     (error) => assertCode(error, 'CONFLICT'),
+  )
+})
+
+test('createUser: name 已存在 → CONFLICT（name 组织内唯一, 含 Bootstrap Admin 的 Admin）', async () => {
+  const db = await setupDb()
+  const admin = (await db.select().from(users).where(eq(users.email, 'admin')))[0]!
+  await createUser(db, admin, { name: 'Ada', email: 'ada@x.dev', role: 'MEMBER', password: 'password-8a' })
+  await assert.rejects(
+    createUser(db, admin, { name: 'Ada', email: 'other@x.dev', role: 'MEMBER', password: 'password-8a' }),
+    (error) => assertCode(error, 'CONFLICT'),
+  )
+  await assert.rejects(
+    createUser(db, admin, { name: 'Admin', email: 'another@x.dev', role: 'MEMBER', password: 'password-8a' }),
+    (error) => assertCode(error, 'CONFLICT'),
+    'Bootstrap Admin 的 name 同样占位',
   )
 })
 
@@ -145,10 +160,17 @@ test('softDeleteUser: 正常软删除且会话全部失效', async () => {
   const admin = (await db.select().from(users).where(eq(users.email, 'admin')))[0]!
   const member = await insertUser(db, { role: 'MEMBER' })
   await db.insert(sessions).values({ id: 's-1', userId: member.id, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  // 通知与 Saved View 属于随删除清理的个人数据（requirements「用户管理」）
+  await db.insert(projects).values({ id: 'p-1', name: 'P', key: 'sd', createdAt: '2026-01-01T00:00:00.000Z' })
+  await db.insert(issues).values({ projectId: 'p-1', title: 'T', body: '', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', createdById: admin.id })
+  await db.insert(notifications).values({ id: 'n-1', userId: member.id, type: 'MENTION', issueNumber: 1, commentId: null, read: false, createdAt: '2026-01-01T00:00:00.000Z' })
+  await db.insert(savedViews).values({ id: 'sv-1', userId: member.id, name: '我的视图', query: {}, createdAt: '2026-01-01T00:00:00.000Z' })
   await softDeleteUser(db, admin, member.id)
   const [after] = await db.select().from(users).where(eq(users.id, member.id))
   assert.notEqual(after!.deletedAt, null)
   assert.equal((await db.select().from(sessions).where(eq(sessions.userId, member.id))).length, 0)
+  assert.equal((await db.select().from(notifications).where(eq(notifications.userId, member.id))).length, 0, '通知删除')
+  assert.equal((await db.select().from(savedViews).where(eq(savedViews.userId, member.id))).length, 0, 'Saved View 删除')
 })
 
 test('softDeleteUser: Bootstrap Admin / 自己 / 最后一名 ADMIN 均不可删', async () => {

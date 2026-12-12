@@ -170,3 +170,69 @@ export const savedViews = sqliteTable(
   },
   (table) => [index('saved_views_user_id_idx').on(table.userId)],
 )
+
+/** Issue 标签（requirements「labels 规则」）：字符串集合, 无预定义词表; 写入 = 整体替换 */
+export const issueLabels = sqliteTable(
+  'issue_labels',
+  {
+    issueNumber: integer('issue_number')
+      .notNull()
+      .references(() => issues.number, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.issueNumber, table.label] }),
+    index('issue_labels_label_idx').on(table.label),
+  ],
+)
+
+/** 阻塞边（requirements「阻塞边（Blocked-by）」）：issueNumber 被 blockerNumber 阻塞的有向依赖 */
+export const blockedEdges = sqliteTable(
+  'blocked_edges',
+  {
+    issueNumber: integer('issue_number')
+      .notNull()
+      .references(() => issues.number, { onDelete: 'cascade' }),
+    blockerNumber: integer('blocker_number')
+      .notNull()
+      .references(() => issues.number, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.issueNumber, table.blockerNumber] }),
+    index('blocked_edges_blocker_number_idx').on(table.blockerNumber),
+  ],
+)
+
+/** 子票关系（requirements「子票关系」）：一票至多一个父票（child 主键）, 同父保序（挂载顺序 position） */
+export const subIssues = sqliteTable(
+  'sub_issues',
+  {
+    childNumber: integer('child_number')
+      .primaryKey()
+      .references(() => issues.number, { onDelete: 'cascade' }),
+    parentNumber: integer('parent_number')
+      .notNull()
+      .references(() => issues.number, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+  },
+  (table) => [index('sub_issues_parent_number_idx').on(table.parentNumber)],
+)
+
+/** API Token（requirements「API Token」）：明文仅创建时返回一次, 此后仅存 hash */
+export const apiTokens = sqliteTable(
+  'api_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    // Bearer 凭证 secret 部分的 argon2 hash（token 的 id 段为查找键, 非 secret）
+    tokenHash: text('token_hash').notNull(),
+    lastUsedAt: text('last_used_at'),
+    // 撤销立即失效（requirements「API Token」）：置时间戳, 行保留供列表展示
+    revokedAt: text('revoked_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('api_tokens_user_id_idx').on(table.userId)],
+)

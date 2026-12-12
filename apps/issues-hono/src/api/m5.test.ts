@@ -208,13 +208,13 @@ test('saved-views: CRUD + 仅自己 + query 校验（未知键 400, 非法值 40
   const page = (await list.json()) as { items: Record<string, unknown>[]; total: number }
   assert.equal(page.total, 1)
 
-  // 未知键整体拒绝（labels 自 M6, 分页参数不入视图）
+  // 未知键整体拒绝（M6 起 labels / no_open_blockers 为合法视图参数, 分页参数仍不入视图）
   assert.equal(
     (
       await fx.app.request('/api/v1/saved-views', {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: fx.adminCookie },
-        body: JSON.stringify({ name: 'x', query: { labels: 'bug' } }),
+        body: JSON.stringify({ name: 'x', query: { bogus_key: 'x' } }),
       })
     ).status,
     400,

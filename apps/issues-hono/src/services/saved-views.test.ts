@@ -29,7 +29,9 @@ test('parseSavedViewQuery: 白名单外键整体拒绝, 已知键收, 空对象�
     order: 'desc',
   })
   assert.deepEqual(parseSavedViewQuery({}), {})
-  assert.throws(() => parseSavedViewQuery({ labels: 'bug' }), (error) => assertCode(error, 'VALIDATION_ERROR'), 'labels 自 M6')
+  // M6 起 labels / no_open_blockers 为合法列表参数, 入视图白名单（M5 裁定的增量扩展）
+  assert.deepEqual(parseSavedViewQuery({ labels: 'bug,ui', no_open_blockers: 'true' }), { labels: 'bug,ui', no_open_blockers: 'true' })
+  assert.throws(() => parseSavedViewQuery({ unknown_key: 'x' }), (error) => assertCode(error, 'VALIDATION_ERROR'), '白名单外键整体拒绝')
   assert.throws(() => parseSavedViewQuery({ page: '2' }), (error) => assertCode(error, 'VALIDATION_ERROR'), '分页参数不入视图')
 })
 

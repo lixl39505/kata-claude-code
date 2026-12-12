@@ -379,11 +379,11 @@ curl -sS -X POST "$BASE/issues" -H "Authorization: Bearer $AGENT_TOKEN" \
   -d '{"project":"<PROJECT_ID>","title":"<标题>","body":"<markdown 正文>","labels":["needs-triage"]}'
 ```
 
-- 需要父票 / 阻塞边时随后补挂（二段式）：
+- 需要父票 / 阻塞边时随后补挂（二段式；sub-issues 端点挂在**父票**编号下, body 为要挂载的子票编号）：
 
 ```sh
-curl -sS -X POST "$BASE/issues/<child_number>/sub-issues" ... -d '{"child":<parent_number>}'
-curl -sS -X POST "$BASE/issues/<number>/blocked-by"  ... -d '{"blocker":<blocker_number>}'
+curl -sS -X POST "$BASE/issues/<parent_number>/sub-issues" ... -d '{"child":<child_number>}'
+curl -sS -X POST "$BASE/issues/<number>/blocked-by"       ... -d '{"blocker":<blocker_number>}'
 ```
 
 - 标签整体替换（如打 `ready-for-agent`，先取现值合并）：

@@ -151,3 +151,112 @@ test('经 Token 执行的操作入审计, 操作者为归属用户; VIEWER 也�
     200,
   )
 })
+
+/**
+ * 交付核对（roadmap M6 判据「Tracker Doc 模板与实现一致性」）:
+ * 以消费者 agent 视角, 纯 Bearer 凭证照 docs/api-contract.md 附录 A 的命令序列全流程走一遍。
+ */
+test('附录 A Tracker Doc 全流程一致性核对（消费者视角, 纯 Bearer）', async () => {
+  const fx = await setup()
+  const agentLogin = await login(fx.db, { email: fx.member.email, password: 'password-8a' })
+  const { token: agentToken } = await createToken(fx, `issues_session=${agentLogin.sessionId}`, 'tracker-doc')
+  const bearer = { 'content-type': 'application/json', authorization: `Bearer ${agentToken}` }
+  const BASE = '/api/v1'
+
+  // Conventions: 认领与 409 / 错误信封形状
+  const me = await fx.app.request(`${BASE}/auth/me`, { headers: { authorization: bearer.authorization } })
+  assert.equal(((await me.json()) as { name: string }).name, 'Member', 'auth/me 对 Bearer 返回归属用户')
+
+  // publish: POST /issues 带 labels
+  const published = await fx.app.request(`${BASE}/issues`, {
+    method: 'POST',
+    headers: bearer,
+    body: JSON.stringify({ project: fx.project.id, title: 'spec: 一张规格票', body: '## Spec\nmarkdown 正文原文', labels: ['needs-triage'] }),
+  })
+  assert.equal(published.status, 201)
+  const issue = (await published.json()) as { number: number; body: string; labels: string[] }
+  assert.deepEqual(issue.labels, ['needs-triage'])
+
+  // 二段式补挂父票与阻塞边
+  const parent = await fx.app.request(`${BASE}/issues`, {
+    method: 'POST', headers: bearer,
+    body: JSON.stringify({ project: fx.project.id, title: 'map', body: 'wayfinder:map' }),
+  })
+  const parentNumber = ((await parent.json()) as { number: number }).number
+  assert.equal(
+    (await fx.app.request(`${BASE}/issues/${parentNumber}/sub-issues`, { method: 'POST', headers: bearer, body: JSON.stringify({ child: issue.number }) })).status,
+    201,
+  )
+  const blocker = await fx.app.request(`${BASE}/issues`, {
+    method: 'POST', headers: bearer,
+    body: JSON.stringify({ project: fx.project.id, title: '依赖票', body: '' }),
+  })
+  const blockerNumber = ((await blocker.json()) as { number: number }).number
+  assert.equal(
+    (await fx.app.request(`${BASE}/issues/${issue.number}/blocked-by`, { method: 'POST', headers: bearer, body: JSON.stringify({ blocker: blockerNumber }) })).status,
+    201,
+  )
+
+  // 标签整体替换（先取现值合并后 PATCH —— 服务端语义已验, 此处按 doc 命令直改）
+  const relabeled = await fx.app.request(`${BASE}/issues/${issue.number}`, {
+    method: 'PATCH', headers: bearer,
+    body: JSON.stringify({ labels: ['ready-for-agent'] }),
+  })
+  assert.deepEqual(((await relabeled.json()) as { labels: string[] }).labels, ['ready-for-agent'])
+
+  // Claim: PATCH assignee:"me"; 二次认领（换 admin 的 token）→ 409
+  const claim = await fx.app.request(`${BASE}/issues/${issue.number}`, { method: 'PATCH', headers: bearer, body: JSON.stringify({ assignee: 'me' }) })
+  assert.equal(claim.status, 200)
+  const adminLogin = await login(fx.db, { email: fx.admin.email, password: 'admin123' })
+  const { token: adminToken } = await createToken(fx, `issues_session=${adminLogin.sessionId}`, 'other-agent')
+  const conflict = await fx.app.request(`${BASE}/issues/${issue.number}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ assignee: 'me' }),
+  })
+  assert.equal(conflict.status, 409, '已被认领 → 409, 不得覆盖')
+  const conflictBody = (await conflict.json()) as { code: string; message: string }
+  assert.equal(conflictBody.code, 'CONFLICT')
+
+  // fetch 一票全读: body 原文 / comments 升序 / blockedBy 含 OPEN blocker
+  await fx.app.request(`${BASE}/issues/${issue.number}/comments`, {
+    method: 'POST', headers: bearer, body: JSON.stringify({ content: '## Answer\n先答后关' }),
+  })
+  const full = await fx.app.request(`${BASE}/issues/${issue.number}?include=comments,blocked_by,children`, { headers: bearer })
+  const fullData = (await full.json()) as {
+    body: string; parent: { number: number } | undefined; openBlockers: number
+    comments: { content: string }[]; blockedBy: { number: number; state: string }[]; children: { number: number }[]
+  }
+  assert.equal(fullData.body, '## Spec\nmarkdown 正文原文')
+  assert.deepEqual(fullData.parent, { number: parentNumber }, 'parent.number 输出')
+  assert.equal(fullData.openBlockers, 1)
+  assert.deepEqual(fullData.comments.map((c) => c.content), ['## Answer\n先答后关'], 'comments 升序')
+  assert.deepEqual(fullData.blockedBy.map((b) => ({ number: b.number, state: b.state })), [{ number: blockerNumber, state: 'OPEN' }])
+  // map 的 children 含本票（本票自身无子票 → 空数组）
+  const mapFull = await fx.app.request(`${BASE}/issues/${parentNumber}?include=children`, { headers: bearer })
+  assert.deepEqual(((await mapFull.json()) as { children: { number: number }[] }).children.map((c) => c.number), [issue.number])
+
+  // Frontier: 关掉 blocker 后本票就绪; 编号最小优先
+  await fx.app.request(`${BASE}/issues/${blockerNumber}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ state: 'closed', closeReason: 'COMPLETED' }),
+  })
+  const frontier = await fx.app.request(`${BASE}/issues?state=open&assignee=none&no_open_blockers=true&sort=number&order=asc`, {
+    headers: { authorization: `Bearer ${adminToken}` },
+  })
+  const frontierData = (await frontier.json()) as { items: { number: number }[] }
+  assert.ok(!frontierData.items.some((i) => i.number === issue.number), '已认领的票不在 Frontier')
+  assert.ok(!frontierData.items.some((i) => i.number === blockerNumber), '已关闭的票不在 Frontier')
+
+  // 废弃票: PATCH state closed + NOT_PLANNED（对一张 open 票）
+  const wontfixRes = await fx.app.request(`${BASE}/issues`, {
+    method: 'POST', headers: bearer,
+    body: JSON.stringify({ project: fx.project.id, title: 'out-of-scope 票', body: '' }),
+  })
+  const wontfixNumber = ((await wontfixRes.json()) as { number: number }).number
+  const wontfix = await fx.app.request(`${BASE}/issues/${wontfixNumber}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ state: 'closed', closeReason: 'NOT_PLANNED' }),
+  })
+  assert.equal(wontfix.status, 200)
+  assert.equal(((await wontfix.json()) as { closeReason: string }).closeReason, 'NOT_PLANNED')
+})

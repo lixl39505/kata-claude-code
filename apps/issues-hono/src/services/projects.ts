@@ -127,6 +127,17 @@ export async function listMembers(
   return { items: rows.map((entry) => ({ user: entry.user, owner: entry.owner })), total: row!.n }
 }
 
+/** 「我的项目」= 自己显式加入的 Project（requirements「Profile」: ADMIN 不因全局访问权而算入全部） */
+export async function listOwnProjects(db: NodeSQLiteDatabase, userId: string): Promise<ProjectRow[]> {
+  return db
+    .select({ project: projects })
+    .from(projectMembers)
+    .innerJoin(projects, eq(projectMembers.projectId, projects.id))
+    .where(eq(projectMembers.userId, userId))
+    .orderBy(projects.createdAt, projects.id)
+    .then((rows) => rows.map((row) => row.project))
+}
+
 export async function addMember(
   db: NodeSQLiteDatabase,
   actor: UserRow,

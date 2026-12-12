@@ -19,12 +19,18 @@ import {
   removeMember,
 } from '../services/projects.ts'
 import {
+  addBlockedEdge,
+  attachSubIssue,
   batchIssues,
   createIssue,
   deleteIssue,
+  detachSubIssue,
   getIssue,
+  listBlockedBy,
   listIssues,
+  listSubIssues,
   patchIssue,
+  removeBlockedEdge,
   type BatchPatch,
   type SortField,
 } from '../services/issues.ts'
@@ -61,6 +67,8 @@ import {
   markNotificationRead,
 } from '../services/notifications.ts'
 import { createSavedView, deleteSavedView, listSavedViews, parseSavedViewQuery } from '../services/saved-views.ts'
+import { createApiToken, listApiTokens, revokeApiToken } from '../services/api-tokens.ts'
+import { listOwnProjects } from '../services/projects.ts'
 import { getDashboard } from '../services/dashboard.ts'
 import { CreateSavedViewInput } from '../lib/schemas.ts'
 import { notificationsPage } from './pages/notifications.ts'
@@ -263,6 +271,8 @@ export function createUiApp(db: NodeSQLiteDatabase) {
             : undefined,
       assignee: params.get('assignee') ?? undefined,
       priority: params.get('priority') ?? undefined,
+      labels: params.get('labels') ?? undefined,
+      noOpenBlockers: params.get('no_open_blockers') === 'true',
       sort: (ISSUE_SORTS as string[]).includes(sortRaw) ? (sortRaw as SortField) : ('number' as SortField),
       order: orderRaw === 'desc' ? ('desc' as const) : ('asc' as const),
       page,
@@ -416,7 +426,21 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       (entry) => entry.user,
     )
     const comments = (await listComments(db, c.get('user'), number, { page: 1, perPage, offset: 0 })).items
-    return c.html(issueDetailPage({ user: c.get('user'), detail, members, comments, unreadCount: c.get('unreadCount'), error: banner?.error, notice: banner?.notice }))
+    const blockers = await listBlockedBy(db, c.get('user'), number)
+    const children = await listSubIssues(db, c.get('user'), number)
+    return c.html(
+      issueDetailPage({
+        user: c.get('user'),
+        detail,
+        members,
+        comments,
+        blockers,
+        children,
+        unreadCount: c.get('unreadCount'),
+        error: banner?.error,
+        notice: banner?.notice,
+      }),
+    )
   }
 
   /** 评论区片段请求（§6 模式 4 变体：target 为 comments-region） */
@@ -544,7 +568,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     let error: string | undefined
     try {
       const raw: Record<string, unknown> = {}
-      for (const key of ['project', 'state', 'assignee', 'priority', 'sort', 'order']) {
+      for (const key of ['project', 'state', 'assignee', 'priority', 'labels', 'no_open_blockers', 'sort', 'order']) {
         const value = form[key]
         if (value !== undefined && String(value) !== '') raw[key] = String(value)
       }
@@ -646,6 +670,79 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     }
   })
 
+  /** 标签整体替换（两轨同语义; UI 表单逗号分隔 → 集合, 校验在 service 层权限裁决） */
+  app.post('/issues/:number/labels', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const form = await c.req.parseBody()
+    try {
+      const labels = String(form.labels ?? '')
+        .split(',')
+        .map((label) => label.trim())
+        .filter((label) => label !== '')
+      await patchIssue(db, c.get('user'), number, { labels })
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
+  app.post('/issues/:number/blocked-by', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const form = await c.req.parseBody()
+    try {
+      const blocker = Number(form.blocker)
+      if (!Number.isInteger(blocker) || blocker < 1) {
+        throw new AppError('VALIDATION_ERROR', 'blocker 编号不合法', { blocker: '必须为正整数' })
+      }
+      await addBlockedEdge(db, c.get('user'), number, blocker)
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
+  app.post('/issues/:number/blocked-by/:blockerNumber/remove', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const blockerNumber = Number(c.req.param('blockerNumber'))
+    try {
+      await removeBlockedEdge(db, c.get('user'), number, blockerNumber)
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
+  app.post('/issues/:number/sub-issues', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const form = await c.req.parseBody()
+    try {
+      const child = Number(form.child)
+      if (!Number.isInteger(child) || child < 1) {
+        throw new AppError('VALIDATION_ERROR', 'child 编号不合法', { child: '必须为正整数' })
+      }
+      await attachSubIssue(db, c.get('user'), number, child)
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
+  app.post('/issues/:number/sub-issues/:childNumber/remove', requireSession, async (c) => {
+    const number = Number(c.req.param('number'))
+    const childNumber = Number(c.req.param('childNumber'))
+    try {
+      await detachSubIssue(db, c.get('user'), number, childNumber)
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+    }
+  })
+
   app.post('/issues/:number/edit', requireSession, async (c) => {
     const number = Number(c.req.param('number'))
     const form = await c.req.parseBody()
@@ -671,9 +768,51 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     }
   })
 
-  // ---- Profile（全角色）----
+  // ---- Profile（全角色: 五区块, requirements「Profile」）----
 
-  app.get('/profile', requireSession, (c) => c.html(profilePage({ user: c.get('user'), unreadCount: c.get('unreadCount') })))
+  async function renderProfile(c: Context<UiEnv, string>, banner?: { error?: string; notice?: string; tokenPlaintext?: string }): Promise<Response> {
+    const user = c.get('user')
+    const myProjects = await listOwnProjects(db, user.id)
+    // 分配给我的（最近 5 条, 按更新时间倒序）; @ 我的评论（复用通知数据源的 MENTION）
+    const assigned = await listIssues(db, user, { assignee: user.id }, 'updated_at', 'desc', { page: 1, perPage: 5, offset: 0 })
+    const mentions = (await listNotifications(db, user, { page: 1, perPage: 5, offset: 0 }, 'MENTION')).items
+    const { items: tokens } = await listApiTokens(db, user)
+    return c.html(
+      profilePage({
+        user,
+        unreadCount: c.get('unreadCount'),
+        myProjects,
+        assignedIssues: assigned.items,
+        mentions,
+        tokens,
+        error: banner?.error,
+        notice: banner?.notice,
+        tokenPlaintext: banner?.tokenPlaintext,
+      }),
+    )
+  }
+
+  app.get('/profile', requireSession, (c) => renderProfile(c))
+
+  app.post('/profile/tokens', requireSession, async (c) => {
+    const form = await c.req.parseBody()
+    const name = String(form.name ?? '')
+    try {
+      const { token } = await createApiToken(db, c.get('user'), name !== '' ? name : undefined)
+      return await renderProfile(c, { notice: 'Token 已创建', tokenPlaintext: token })
+    } catch (error) {
+      return renderAppError(c, error, (banner) => renderProfile(c, banner))
+    }
+  })
+
+  app.post('/profile/tokens/:id/revoke', requireSession, async (c) => {
+    try {
+      await revokeApiToken(db, c.get('user'), c.req.param('id'))
+      return await renderProfile(c, { notice: 'Token 已撤销' })
+    } catch (error) {
+      return renderAppError(c, error, (banner) => renderProfile(c, banner))
+    }
+  })
 
   app.post('/profile/password', requireSession, async (c) => {
     const form = await c.req.parseBody()
@@ -685,11 +824,11 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       })
       if (parsed instanceof ArkErrors) throw new AppError('VALIDATION_ERROR', '输入不合法', validationDetails(parsed))
       await changeOwnPassword(db, user.id, parsed.currentPassword, parsed.newPassword)
-      return c.html(profilePage({ user, unreadCount: c.get('unreadCount'), notice: '密码已修改' }))
+      return await renderProfile(c, { notice: '密码已修改' })
     } catch (error) {
       if (error instanceof AppError) {
         c.status(ERROR_STATUS[error.code] as StatusCode)
-        return c.html(profilePage({ user, unreadCount: c.get('unreadCount'), error: error.message }))
+        return await renderProfile(c, { error: error.message })
       }
       throw error
     }

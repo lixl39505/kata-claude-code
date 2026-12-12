@@ -3,7 +3,7 @@ import type { HtmlEscapedString } from 'hono/utils/html'
 import { Layout } from '../layout.ts'
 import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
-import type { IssueDetail, IssueFilters, SortField, SortOrder } from '../../services/issues.ts'
+import type { IssueDetail, IssueFilters, IssueSummaryDetail, SortField, SortOrder } from '../../services/issues.ts'
 import type { CommentDetail } from '../../services/comments.ts'
 import type { SavedViewRow } from '../../services/saved-views.ts'
 
@@ -22,6 +22,9 @@ export interface ListQuery {
   state?: 'OPEN' | 'CLOSED'
   assignee?: string
   priority?: string
+  /** 逗号分隔标签 / 'none'（合同 §4; M6 起 UI 一等参数） */
+  labels?: string
+  noOpenBlockers?: boolean
   sort: SortField
   order: SortOrder
   page: number
@@ -100,6 +103,25 @@ export function issueRegion(data: ListData): HtmlEscapedString | Promise<HtmlEsc
         { value: '', label: '全部' },
         ...PRIORITIES.map((priority) => ({ value: priority, label: priority })),
       ], query.priority)}
+      ${filterSelect('no_open_blockers', '阻塞', [
+        { value: '', label: '全部' },
+        { value: 'true', label: '无 open blocker' },
+      ], query.noOpenBlockers ? 'true' : '')}
+      <label class="filter">
+        <span>标签</span>
+        <input
+          name="labels"
+          data-filter
+          value="${query.labels ?? ''}"
+          placeholder="逗号分隔 / none"
+          hx-get="/issues"
+          hx-include="[data-filter]"
+          hx-target="#issue-region"
+          hx-swap="outerHTML"
+          hx-push-url="true"
+          hx-trigger="change, keyup changed delay:500ms"
+        >
+      </label>
     </div>
     <form id="batch-form">
       ${canBatch ? batchToolbar(data.user) : ''}
@@ -183,6 +205,8 @@ function hiddenQueryInputs(query: ListQuery): HtmlEscapedString | Promise<HtmlEs
     ['state', query.state === 'OPEN' ? 'open' : query.state === 'CLOSED' ? 'closed' : undefined],
     ['assignee', query.assignee],
     ['priority', query.priority],
+    ['labels', query.labels],
+    ['no_open_blockers', query.noOpenBlockers ? 'true' : undefined],
     ['sort', query.sort !== 'number' ? query.sort : undefined],
     ['order', query.order !== 'asc' || query.sort !== 'number' ? query.order : undefined],
   ]
@@ -231,6 +255,8 @@ export function buildQueryUrl(query: ListQuery, overrides: Record<string, string
     state: query.state === 'OPEN' ? 'open' : query.state === 'CLOSED' ? 'closed' : undefined,
     assignee: query.assignee,
     priority: query.priority,
+    labels: query.labels,
+    no_open_blockers: query.noOpenBlockers ? 'true' : undefined,
     sort: query.sort === 'number' ? undefined : query.sort,
     order: query.order === 'asc' && query.sort === 'number' ? undefined : query.order,
     page: query.page > 1 ? String(query.page) : undefined,
@@ -248,7 +274,8 @@ function issueRows(items: IssueDetail[], canBatch: boolean): HtmlEscapedString |
     (entry) => html`<tr>
       ${canBatch ? html`<td><input type="checkbox" name="ids" value="${entry.issue.number}"></td>` : ''}
       <td><a href="/issues/${entry.issue.number}">#${entry.issue.number}</a></td>
-      <td><a href="/issues/${entry.issue.number}">${entry.issue.title}</a></td>
+      <td><a href="/issues/${entry.issue.number}">${entry.issue.title}</a>
+        ${entry.labels.length > 0 ? html`<span class="hint">${entry.labels.join(' · ')}</span>` : ''}</td>
       <td>${entry.issue.state === 'OPEN'
         ? html`<span class="badge" data-tone="primary">OPEN</span>`
         : html`<span class="badge" data-tone="muted">CLOSED</span>`}</td>
@@ -286,6 +313,9 @@ export interface DetailData {
   detail: IssueDetail
   members: UserRow[]
   comments: CommentDetail[]
+  /** 阻塞边 / 子票（M6: 详情展示与编辑） */
+  blockers: IssueSummaryDetail[]
+  children: IssueSummaryDetail[]
   unreadCount?: number
   error?: string
   notice?: string
@@ -299,6 +329,8 @@ export function issueDetailPage(data: DetailData): HtmlEscapedString | Promise<H
   const isCreator = createdBy.id === user.id
   const isAssignee = assignee?.id === user.id
   const open = issue.state === 'OPEN'
+  /** 标签 / 阻塞边 / 子票编辑权 = 编辑该 Issue（创建者或 ADMIN, VIEWER 只读） */
+  const canEditRelations = isAdmin || isCreator
   return Layout({
     title: `#${issue.number} ${issue.title}`,
     user,
@@ -319,11 +351,78 @@ export function issueDetailPage(data: DetailData): HtmlEscapedString | Promise<H
           <dt>创建者</dt><dd>${createdBy.name}</dd>
           <dt>创建时间</dt><dd>${issue.createdAt}</dd>
           <dt>更新时间</dt><dd>${issue.updatedAt}</dd>
+          <dt>父票</dt><dd>${detail.parentNumber ? html`<a href="/issues/${detail.parentNumber}">#${detail.parentNumber}</a>` : '—'}</dd>
+          <dt>Open Blockers</dt><dd>${detail.openBlockers ?? 0}</dd>
         </dl>
       </section>
       <section class="card">
         <h2>描述</h2>
         <pre class="issue-body">${issue.body || '（无描述）'}</pre>
+      </section>
+      <section class="card">
+        <h2>标签</h2>
+        ${detail.labels.length === 0 && !canEditRelations ? html`<p class="hint">无标签。</p>` : ''}
+        ${detail.labels.length > 0
+          ? html`<p>${detail.labels.map((label) => html`<span class="badge">${label}</span> `)}</p>`
+          : ''}
+        ${canEditRelations
+          ? html`<form class="inline-form" method="post" action="/issues/${issue.number}/labels">
+              <label class="check">标签（逗号分隔, 保存即整体替换）
+                <input name="labels" value="${detail.labels.join(', ')}" placeholder="如 bug, ui">
+              </label>
+              <button class="button" data-variant="outline" type="submit">保存标签</button>
+            </form>`
+          : ''}
+      </section>
+      <section class="card">
+        <h2>阻塞边（被哪些 Issue 阻塞）</h2>
+        ${data.blockers.length === 0 ? html`<p class="hint">无阻塞。</p>` : ''}
+        <ul class="stack">
+          ${data.blockers.map(
+            (blocker) => html`<li>
+              <a href="/issues/${blocker.issue.number}">#${blocker.issue.number} ${blocker.issue.title}</a>
+              <span class="badge" data-tone="${blocker.issue.state === 'OPEN' ? 'primary' : 'muted'}">${blocker.issue.state}</span>
+              ${canEditRelations
+                ? html`<form class="inline-form" method="post" action="/issues/${issue.number}/blocked-by/${blocker.issue.number}/remove">
+                    <button class="button" data-variant="outline" type="submit">移除</button>
+                  </form>`
+                : ''}
+            </li>`,
+          )}
+        </ul>
+        ${canEditRelations
+          ? html`<form class="inline-form" method="post" action="/issues/${issue.number}/blocked-by">
+              <label class="check">添加阻塞边（blocker 编号）
+                <input name="blocker" type="number" min="1" required placeholder="如 42">
+              </label>
+              <button class="button" data-variant="outline" type="submit">添加</button>
+            </form>`
+          : ''}
+      </section>
+      <section class="card">
+        <h2>子票（挂载顺序）</h2>
+        ${data.children.length === 0 ? html`<p class="hint">无子票。</p>` : ''}
+        <ol class="stack">
+          ${data.children.map(
+            (child) => html`<li>
+              <a href="/issues/${child.issue.number}">#${child.issue.number} ${child.issue.title}</a>
+              <span class="badge" data-tone="${child.issue.state === 'OPEN' ? 'primary' : 'muted'}">${child.issue.state}</span>
+              ${canEditRelations
+                ? html`<form class="inline-form" method="post" action="/issues/${issue.number}/sub-issues/${child.issue.number}/remove">
+                    <button class="button" data-variant="outline" type="submit">移除</button>
+                  </form>`
+                : ''}
+            </li>`,
+          )}
+        </ol>
+        ${canEditRelations
+          ? html`<form class="inline-form" method="post" action="/issues/${issue.number}/sub-issues">
+              <label class="check">挂载子票（Issue 编号）
+                <input name="child" type="number" min="1" required placeholder="如 43">
+              </label>
+              <button class="button" data-variant="outline" type="submit">挂载</button>
+            </form>`
+          : ''}
       </section>
       <section class="card" id="comments">
         <h2>评论</h2>
@@ -529,5 +628,11 @@ export function filtersFromQuery(query: ListQuery, currentUserId: string): Issue
   if (query.assignee === 'me') filters.assignee = currentUserId
   else if (query.assignee) filters.assignee = query.assignee
   if (query.priority) filters.priority = query.priority as IssueFilters['priority']
+  if (query.labels === 'none') filters.labels = 'none'
+  else if (query.labels) {
+    const labels = query.labels.split(',').map((label) => label.trim()).filter((label) => label !== '')
+    if (labels.length > 0) filters.labels = labels
+  }
+  if (query.noOpenBlockers) filters.noOpenBlockers = true
   return filters
 }

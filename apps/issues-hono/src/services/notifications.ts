@@ -79,13 +79,16 @@ export interface ListNotificationsResult {
   total: number
 }
 
-/** 仅自己的通知; 稳定序：时间倒序（最新在前, 与 audit-logs 一致） */
+/** 仅自己的通知; 稳定序：时间倒序（最新在前, 与 audit-logs 一致）; type 过滤供 Profile「@ 我的评论」复用 */
 export async function listNotifications(
   db: NodeSQLiteDatabase,
   actor: UserRow,
   pagination: Pagination,
+  type?: NotificationRow['type'],
 ): Promise<ListNotificationsResult> {
-  const own = eq(notifications.userId, actor.id)
+  const conditions = [eq(notifications.userId, actor.id)]
+  if (type !== undefined) conditions.push(eq(notifications.type, type))
+  const own = and(...conditions)
   const items = await db
     .select()
     .from(notifications)

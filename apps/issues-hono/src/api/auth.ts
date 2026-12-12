@@ -20,7 +20,9 @@ export function authRoutes(db: NodeSQLiteDatabase) {
   })
 
   app.post('/auth/logout', requireAuth(db), async (c) => {
-    await logout(db, c.get('sessionId'))
+    // Bearer Token 轨无会话（sessionId null）→ 登出为无操作, 仅清 cookie
+    const sessionId = c.get('sessionId')
+    if (sessionId !== null) await logout(db, sessionId)
     setCookie(c, SESSION_COOKIE, '', { ...sessionCookieOptions(secure), maxAge: 0 })
     return c.body(null, 204)
   })

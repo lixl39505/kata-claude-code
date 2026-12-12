@@ -5,6 +5,7 @@ import type { CommentDetail } from '../services/comments.ts'
 import type { AuditEntryDetail } from '../services/audit.ts'
 import type { NotificationRow } from '../services/notifications.ts'
 import type { SavedViewRow } from '../services/saved-views.ts'
+import type { ApiTokenRow } from '../services/api-tokens.ts'
 
 /** User 行 → 合同 User 形状（docs/api-contract.md §5）：不含密码 hash 与会话内部字段 */
 export function toUserPayload(user: UserRow) {
@@ -102,5 +103,16 @@ export function toSavedViewPayload(row: SavedViewRow) {
     name: row.name,
     query: row.query,
     createdAt: row.createdAt,
+  }
+}
+
+/** 合同 ApiTokenView：不含 token 明文或 hash; lastUsedAt / revokedAt 仅存在时输出 */
+export function toApiTokenViewPayload(row: ApiTokenRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    createdAt: row.createdAt,
+    ...(row.lastUsedAt !== null ? { lastUsedAt: row.lastUsedAt } : {}),
+    ...(row.revokedAt !== null ? { revokedAt: row.revokedAt } : {}),
   }
 }

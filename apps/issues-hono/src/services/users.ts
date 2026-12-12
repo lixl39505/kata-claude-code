@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, count, eq, isNull } from 'drizzle-orm'
 import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
-import { issues, notifications, projectMembers, savedViews, sessions, users } from '../db/schema.ts'
+import { apiTokens, issues, notifications, projectMembers, savedViews, sessions, users } from '../db/schema.ts'
 import { AppError } from '../lib/errors.ts'
 import { hashPassword, verifyPassword } from '../lib/hash.ts'
 import type { Pagination } from '../lib/pagination.ts'
@@ -117,12 +117,13 @@ export async function softDeleteUser(db: NodeSQLiteDatabase, actor: UserRow, tar
   }
   const now = new Date().toISOString()
   await db.update(users).set({ deletedAt: now, updatedAt: now }).where(eq(users.id, targetId))
-  // 软删除用户的既有会话一律失效; Project 成员关系、通知、Saved View 删除;
+  // 软删除用户的既有会话一律失效; Project 成员关系、通知、Saved View、名下 API Token 删除;
   // 被指派的 Issue 解除指派（requirements「用户管理」：历史业务数据保留）
   await db.delete(sessions).where(eq(sessions.userId, targetId))
   await db.delete(projectMembers).where(eq(projectMembers.userId, targetId))
   await db.delete(notifications).where(eq(notifications.userId, targetId))
   await db.delete(savedViews).where(eq(savedViews.userId, targetId))
+  await db.delete(apiTokens).where(eq(apiTokens.userId, targetId))
   await db.update(issues).set({ assigneeId: null, updatedAt: now }).where(eq(issues.assigneeId, targetId))
   await recordAudit(db, actor, 'USER_DELETED', { type: 'user', id: targetId }, { email: target.email })
 }

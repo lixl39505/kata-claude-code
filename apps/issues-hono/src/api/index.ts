@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
 import { AppError, ERROR_STATUS, errorBody } from '../lib/errors.ts'
+import { apiTokenRoutes } from './api-tokens.ts'
 import { auditRoutes } from './audit.ts'
 import { authRoutes } from './auth.ts'
 import { commentRoutes } from './comments.ts'
@@ -46,5 +47,6 @@ export function createApiApp(db: NodeSQLiteDatabase) {
   api.route('/', notificationRoutes(db))
   api.route('/', savedViewRoutes(db))
   api.route('/', dashboardRoutes(db))
+  api.route('/', apiTokenRoutes(db))
   return api
 }

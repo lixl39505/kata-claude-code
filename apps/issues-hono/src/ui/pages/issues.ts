@@ -287,22 +287,28 @@ function issueRows(items: IssueDetail[], canBatch: boolean): HtmlEscapedString |
   )}`
 }
 
-/** 列表批量区（§6 模式 5）：工具栏与表格同处一个 form, 按钮 hx-include 序列化 ids */
+/** 列表批量区（§6 模式 5）：工具栏与表格同处一个 form, 按钮 hx-include 序列化 ids;
+ * target 必须显式指回 region（缺省 target 是按钮自身, 服务端 isRegionRequest 判否会整页 redirect） */
 export function batchToolbar(user: UserRow): HtmlEscapedString | Promise<HtmlEscapedString> {
   if (user.role === 'VIEWER') return html``
+  const batchButton = (action: string, label: string) =>
+    html`<button
+      class="button"
+      data-variant="outline"
+      type="button"
+      hx-post="/issues/batch"
+      hx-include="closest form"
+      hx-target="#issue-region"
+      hx-swap="outerHTML"
+      hx-vals='{"action":"${action}"}'
+    >
+      ${label}
+    </button>`
   return html`<div class="issue-toolbar">
-    <button class="button" data-variant="outline" type="button" hx-post="/issues/batch" hx-include="closest form" hx-vals='{"action":"close"}'>
-      关闭所选
-    </button>
-    <button class="button" data-variant="outline" type="button" hx-post="/issues/batch" hx-include="closest form" hx-vals='{"action":"reopen"}'>
-      重开所选
-    </button>
-    <button class="button" data-variant="outline" type="button" hx-post="/issues/batch" hx-include="closest form" hx-vals='{"action":"assign-me"}'>
-      指派给我
-    </button>
-    <button class="button" data-variant="outline" type="button" hx-post="/issues/batch" hx-include="closest form" hx-vals='{"action":"unassign"}'>
-      解除指派
-    </button>
+    ${batchButton('close', '关闭所选')}
+    ${batchButton('reopen', '重开所选')}
+    ${batchButton('assign-me', '指派给我')}
+    ${batchButton('unassign', '解除指派')}
   </div>`
 }
 

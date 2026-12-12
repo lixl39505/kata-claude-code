@@ -62,16 +62,23 @@ export const CreateIssueInput = type({
   body: 'string',
   'priority?': Priority, // 缺省 MEDIUM
   'assignee?': 'string', // user id | 'me'
+  'labels?': 'string[]', // 整体替换语义, 创建即设
+  'parent?': 'number', // 父票 number
+  'blockedBy?': 'number[]', // blocker numbers
 })
 
 export const PatchIssueInput = type({
   'title?': 'string>0',
   'body?': 'string',
+  'labels?': 'string[]', // 整体替换（创建者或 ADMIN）
   'priority?': Priority,
   'assignee?': 'string | null', // user id | 'me' | null(解除)
   'state?': IssueState,
   'closeReason?': CloseReason,
 })
+
+export const AddBlockedByInput = type({ blocker: 'number' })
+export const AttachSubIssueInput = type({ child: 'number' })
 
 export const BatchIssuesInput = type({
   ids: 'number>0[]',
@@ -91,12 +98,14 @@ export const CreateCommentInput = type({
   content: 'string>0',
 })
 
-/** Saved View 存储的合法 issues 列表参数集合（合同 §5：对象形式; 分页与 labels / no_open_blockers 不在其列） */
+/** Saved View 存储的合法 issues 列表参数集合（合同 §5：对象形式; 分页参数不入——视图保存筛选而非滚动位置） */
 export const SavedViewQuery = type({
   'project?': 'string>0',
   'state?': IssueState,
   'assignee?': 'string>0',
   'priority?': Priority,
+  'labels?': 'string', // 逗号分隔多值 / 'none'（合同 §4）
+  'no_open_blockers?': "'true'", // Frontier 组合件, 仅字面 true
   "sort?": "'number' | 'created_at' | 'updated_at' | 'priority'",
   "order?": "'asc' | 'desc'",
 })
@@ -115,6 +124,8 @@ export const IssueListQuery = type({
   'state?': IssueState,
   'assignee?': 'string>0', // user id | 'me' | 'none'
   'priority?': Priority,
+  'labels?': 'string', // 逗号分隔多值交集 / 'none' 无标签桶（合同 §4）
+  'no_open_blockers?': "'true'", // Frontier 组合件
   "sort?": "'number' | 'created_at' | 'updated_at' | 'priority'",
   "order?": "'asc' | 'desc'",
 })

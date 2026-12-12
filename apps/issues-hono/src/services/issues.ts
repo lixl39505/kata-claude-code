@@ -21,17 +21,16 @@ import { recordAudit } from './audit.ts'
 export type IssueRow = typeof issues.$inferSelect
 export type IssueState = 'OPEN' | 'CLOSED'
 
-/** 合同 IssueSummary 的数据面（不含 createdBy） */
+/** 合同 IssueSummary 的数据面（不含 createdBy; labels 字典序稳定, requirements「labels 规则」） */
 export interface IssueSummaryDetail {
   issue: IssueRow
   project: ProjectRow
   assignee: UserRow | null
+  labels: string[]
 }
 
 export interface IssueDetail extends IssueSummaryDetail {
   createdBy: UserRow
-  /** 标签集合（字典序稳定; requirements「labels 规则」） */
-  labels: string[]
   /** open blocker 计数 —— 仅详情路径 hydrate（合同 Issue.openBlockers） */
   openBlockers?: number
   /** 父票 number —— 仅详情路径 hydrate（合同 Issue.parent） */
@@ -246,7 +245,9 @@ export async function removeBlockedEdge(db: NodeSQLiteDatabase, actor: UserRow, 
 /** blockers 列表（合同 GET /issues/:number/blocked-by; 稳定序: blocker 编号升序） */
 export async function listBlockedBy(db: NodeSQLiteDatabase, actor: UserRow, number: number): Promise<IssueSummaryDetail[]> {
   await getIssueAccess(db, actor, number) // 不存在或无权访问 → 统一 404
-  return issueSummariesByEdges(db, number)
+  const summaries = await issueSummariesByEdges(db, number)
+  const labels = await labelsOfMany(db, summaries.map((item) => item.issue.number))
+  return summaries.map((item) => ({ ...item, labels: labels.get(item.issue.number) ?? [] }))
 }
 
 /** 挂载子票; child 已有父票 → CONFLICT, child = 自身 → 400, child 不存在/不可见 → 404 */
@@ -282,19 +283,20 @@ export async function listSubIssues(db: NodeSQLiteDatabase, actor: UserRow, numb
   const summaries: IssueSummaryDetail[] = []
   for (const edge of edges) {
     const { issue, project } = await loadIssueWithProject(db, edge.childNumber)
-    summaries.push({ issue, project, assignee: issue.assigneeId ? await userById(db, issue.assigneeId) : null })
+    summaries.push({ issue, project, assignee: issue.assigneeId ? await userById(db, issue.assigneeId) : null, labels: [] })
   }
-  return summaries
+  const labels = await labelsOfMany(db, summaries.map((item) => item.issue.number))
+  return summaries.map((item) => ({ ...item, labels: labels.get(item.issue.number) ?? [] }))
 }
 
 /** 阻塞边目标票的摘要列表（blocker 编号升序稳定序） */
-async function issueSummariesByEdges(db: NodeSQLiteDatabase, number: number): Promise<IssueSummaryDetail[]> {
+async function issueSummariesByEdges(db: NodeSQLiteDatabase, number: number): Promise<Omit<IssueSummaryDetail, 'labels'>[]> {
   const edges = await db
     .select({ blockerNumber: blockedEdges.blockerNumber })
     .from(blockedEdges)
     .where(eq(blockedEdges.issueNumber, number))
     .orderBy(asc(blockedEdges.blockerNumber))
-  const summaries: IssueSummaryDetail[] = []
+  const summaries: Omit<IssueSummaryDetail, 'labels'>[] = []
   for (const edge of edges) {
     const { issue, project } = await loadIssueWithProject(db, edge.blockerNumber)
     summaries.push({ issue, project, assignee: issue.assigneeId ? await userById(db, issue.assigneeId) : null })

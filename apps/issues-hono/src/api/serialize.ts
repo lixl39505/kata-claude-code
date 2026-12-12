@@ -1,6 +1,6 @@
 import type { UserRow } from '../services/auth.ts'
 import type { ProjectRow } from '../services/projects.ts'
-import type { IssueDetail } from '../services/issues.ts'
+import type { IssueDetail, IssueSummaryDetail } from '../services/issues.ts'
 import type { CommentDetail } from '../services/comments.ts'
 import type { AuditEntryDetail } from '../services/audit.ts'
 import type { NotificationRow } from '../services/notifications.ts'
@@ -30,8 +30,8 @@ export function toProjectPayload(project: ProjectRow) {
   }
 }
 
-/** 合同 IssueSummary（docs/api-contract.md §5）；labels 自 M6 落地前恒为空集合（roadmap M3） */
-export function toIssueSummaryPayload(detail: IssueDetail) {
+/** 合同 IssueSummary（docs/api-contract.md §5） */
+export function toIssueSummaryPayload(detail: IssueSummaryDetail) {
   const { issue, project, assignee } = detail
   return {
     number: issue.number,
@@ -39,7 +39,7 @@ export function toIssueSummaryPayload(detail: IssueDetail) {
     state: issue.state,
     ...(issue.closeReason !== null ? { closeReason: issue.closeReason } : {}),
     priority: issue.priority,
-    labels: [] as string[],
+    labels: detail.labels,
     assignee: assignee ? { id: assignee.id, name: assignee.name } : null,
     project: { id: project.id, key: project.key, name: project.name },
     createdAt: issue.createdAt,
@@ -47,12 +47,14 @@ export function toIssueSummaryPayload(detail: IssueDetail) {
   }
 }
 
-/** 合同 Issue = IssueSummary + body + createdBy */
+/** 合同 Issue = IssueSummary + body + createdBy + parent/openBlockers（详情 hydrate 时输出） */
 export function toIssuePayload(detail: IssueDetail) {
   return {
     ...toIssueSummaryPayload(detail),
     body: detail.issue.body,
     createdBy: { id: detail.createdBy.id, name: detail.createdBy.name },
+    ...(detail.parentNumber !== undefined && detail.parentNumber !== null ? { parent: { number: detail.parentNumber } } : {}),
+    ...(detail.openBlockers !== undefined ? { openBlockers: detail.openBlockers } : {}),
   }
 }
 

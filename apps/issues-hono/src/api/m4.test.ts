@@ -125,7 +125,8 @@ test('GET /issues/:number?include=comments 一次取全', async () => {
   const payload = (await res.json()) as Record<string, unknown>
   const comments = payload.comments as Array<{ content: string }>
   assert.deepEqual(comments.map((comment) => comment.content), ['第一条', '第二条'], 'comments 升序取全')
-  assert.equal('blockedBy' in payload, false, 'blocked_by 自 M6')
+  // M6 起 include=blocked_by 生效（无阻塞边 → 空数组; 语义见 m6.test.ts）
+  assert.deepEqual(payload.blockedBy, [])
 
   const bare = await fx.app.request(`/api/v1/issues/${fx.issueNumber}`, { headers: { cookie: fx.adminCookie } })
   assert.equal('comments' in ((await bare.json()) as Record<string, unknown>), false, '未 include 不附带')

@@ -257,6 +257,30 @@ test('listIssues: project / state / assignee=me / none / priority 筛选', async
   void b
 })
 
+test('listIssues: closeReason 精确匹配 —— OPEN 恒空不命中, 可与 state 组合', async () => {
+  const fx = await setup()
+  const completed = await seedIssue(fx, { title: 'completed' })
+  const notPlanned = await seedIssue(fx, { title: 'not-planned' })
+  const duplicate = await seedIssue(fx, { title: 'duplicate' })
+  await seedIssue(fx, { title: 'still-open' })
+  await patchIssue(fx.db, fx.admin, completed.issue.number, { state: 'CLOSED' })
+  await patchIssue(fx.db, fx.admin, notPlanned.issue.number, { state: 'CLOSED', closeReason: 'NOT_PLANNED' })
+  await patchIssue(fx.db, fx.admin, duplicate.issue.number, { state: 'CLOSED', closeReason: 'DUPLICATE' })
+
+  const page = { page: 1, perPage: 20, offset: 0 }
+  const byNotPlanned = await listIssues(fx.db, fx.member, { closeReason: 'NOT_PLANNED' }, 'number', 'asc', page)
+  assert.deepEqual(byNotPlanned.items.map((entry) => entry.issue.title), ['not-planned'])
+  const byCompleted = await listIssues(fx.db, fx.member, { closeReason: 'COMPLETED' }, 'number', 'asc', page)
+  assert.deepEqual(byCompleted.items.map((entry) => entry.issue.title), ['completed'])
+
+  // 与 state=closed 组合（Dashboard 卡片逐卡跳转形态）结果一致
+  const combined = await listIssues(fx.db, fx.member, { state: 'CLOSED', closeReason: 'NOT_PLANNED' }, 'number', 'asc', page)
+  assert.deepEqual(combined.items.map((entry) => entry.issue.title), ['not-planned'])
+  // OPEN 票 closeReason 恒为空: 组合 state=open 必为空集
+  const openWithReason = await listIssues(fx.db, fx.member, { state: 'OPEN', closeReason: 'COMPLETED' }, 'number', 'asc', page)
+  assert.equal(openWithReason.total, 0)
+})
+
 test('listIssues: priority 按业务权重排序（非字典序）, created_at desc, 分页', async () => {
   const fx = await setup()
   await seedIssue(fx, { title: 'low', priority: 'LOW' })

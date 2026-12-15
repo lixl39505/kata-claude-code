@@ -15,8 +15,9 @@ import type { UserRow } from './auth.ts'
 export type SavedViewRow = typeof savedViews.$inferSelect
 
 /** query 白名单（合同 §4 Issue 列表筛选 + 排序; 不含分页——视图保存的是筛选而非滚动位置）。
- * M6 随 labels / no_open_blockers 成为合法列表参数增量扩展（M5 裁定） */
-const QUERY_KEYS = ['project', 'state', 'assignee', 'priority', 'labels', 'no_open_blockers', 'sort', 'order'] as const
+ * M6 随 labels / no_open_blockers 成为合法列表参数增量扩展（M5 裁定）;
+ * UI 轨 saved-views 表单键表复用本常量（勿另维护一份）。 */
+export const QUERY_KEYS = ['project', 'state', 'closeReason', 'assignee', 'priority', 'labels', 'no_open_blockers', 'sort', 'order'] as const
 
 export type SavedViewQuery = Partial<Record<(typeof QUERY_KEYS)[number], string>>
 

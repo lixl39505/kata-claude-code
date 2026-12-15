@@ -43,6 +43,7 @@ export function issueRoutes(db: NodeSQLiteDatabase) {
     const filters: IssueFilters = {}
     if (query.project !== undefined) filters.projectId = query.project
     if (query.state !== undefined) filters.state = normalizeIssueState(query.state)
+    if (query.closeReason !== undefined) filters.closeReason = query.closeReason
     if (query.assignee !== undefined) {
       // 'me' 解析为当前用户; 其余为 user id 或 'none' 无人负责桶
       filters.assignee = query.assignee === 'me' ? c.get('user').id : query.assignee

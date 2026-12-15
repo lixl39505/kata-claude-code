@@ -102,6 +102,7 @@ export const CreateCommentInput = type({
 export const SavedViewQuery = type({
   'project?': 'string>0',
   'state?': IssueState,
+  'closeReason?': CloseReason, // 关闭原因精确匹配（合同 §4）
   'assignee?': 'string>0',
   'priority?': Priority,
   'labels?': 'string', // 逗号分隔多值 / 'none'（合同 §4）
@@ -122,6 +123,7 @@ export const BatchReadNotificationsInput = type({
 export const IssueListQuery = type({
   'project?': 'string>0',
   'state?': IssueState,
+  'closeReason?': CloseReason, // 关闭原因精确匹配（合同 §4, Dashboard 统计卡片逐卡跳转）
   'assignee?': 'string>0', // user id | 'me' | 'none'
   'priority?': Priority,
   'labels?': 'string', // 逗号分隔多值交集 / 'none' 无标签桶（合同 §4）

@@ -156,6 +156,36 @@ test('GET /issues: 合同包络 + state/assignee/priority 筛选 + priority 业�
   assert.equal(badSort.status, 400)
 })
 
+test('GET /issues?closeReason=: 精确匹配 + 可与 state 组合 + 非法枚举 400', async () => {
+  const fx = await setup()
+  const completed = await createIssueVia(fx, fx.adminCookie, { project: fx.project.id, title: 'completed', body: '' })
+  const notPlanned = await createIssueVia(fx, fx.adminCookie, { project: fx.project.id, title: 'not-planned', body: '' })
+  await createIssueVia(fx, fx.adminCookie, { project: fx.project.id, title: 'still-open', body: '' })
+  const close = async (number: number, closeReason?: string) =>
+    fx.app.request(`/api/v1/issues/${number}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: fx.adminCookie },
+      body: JSON.stringify({ state: 'closed', ...(closeReason !== undefined ? { closeReason } : {}) }),
+    })
+  assert.equal((await close(completed.body.number as number)).status, 200)
+  assert.equal((await close(notPlanned.body.number as number, 'NOT_PLANNED')).status, 200)
+
+  const byNotPlanned = await fx.app.request('/api/v1/issues?closeReason=NOT_PLANNED', { headers: { cookie: fx.adminCookie } })
+  assert.equal(byNotPlanned.status, 200)
+  const page = (await byNotPlanned.json()) as { items: { number: number }[]; total: number }
+  assert.equal(page.total, 1)
+  assert.equal(page.items[0]!.number, notPlanned.body.number, '仅命中对应关闭原因')
+
+  // 与 state=closed 组合（Dashboard 统计卡片逐卡跳转形态）
+  const combined = await fx.app.request('/api/v1/issues?state=closed&closeReason=NOT_PLANNED', { headers: { cookie: fx.adminCookie } })
+  assert.equal(((await combined.json()) as { total: number }).total, 1)
+
+  // 非法枚举（如 OTHER）→ VALIDATION_ERROR 400
+  const bogus = await fx.app.request('/api/v1/issues?closeReason=OTHER', { headers: { cookie: fx.adminCookie } })
+  assert.equal(bogus.status, 400)
+  assert.equal(((await bogus.json()) as { code: string }).code, 'VALIDATION_ERROR')
+})
+
 test('GET/PATCH/DELETE /issues/:number: 状态机全规则 + 认领竞态 + 小写 state 兼容', async () => {
   const fx = await setup()
   const created = await createIssueVia(fx, fx.adminCookie, { project: fx.project.id, title: 'x', body: 'b' })

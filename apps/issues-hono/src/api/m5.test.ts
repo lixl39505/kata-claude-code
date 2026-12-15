@@ -249,6 +249,27 @@ test('saved-views: CRUD + 仅自己 + query 校验（未知键 400, 非法值 40
   const applied = await fx.app.request(`/api/v1/issues?${search}`, { headers: { cookie: fx.adminCookie } })
   assert.equal(((await applied.json()) as { total: number }).total, 1, '按存储参数查询')
 
+  // closeReason 已入视图白名单（合同 §4 列表参数）: 存取往返
+  const reasonView = await fx.app.request('/api/v1/saved-views', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: fx.adminCookie },
+    body: JSON.stringify({ name: '弃置票', query: { state: 'closed', closeReason: 'NOT_PLANNED' } }),
+  })
+  assert.equal(reasonView.status, 201)
+  const reasonQuery = ((await reasonView.json()) as { query: Record<string, string> }).query
+  assert.deepEqual(reasonQuery, { state: 'closed', closeReason: 'NOT_PLANNED' })
+  await fx.app.request(`/api/v1/issues/${fx.issueNumber}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', cookie: fx.adminCookie },
+    body: JSON.stringify({ state: 'CLOSED', closeReason: 'NOT_PLANNED' }),
+  })
+  const reasonApplied = await fx.app.request(`/api/v1/issues?${new URLSearchParams(reasonQuery).toString()}`, {
+    headers: { cookie: fx.adminCookie },
+  })
+  const reasonPage = (await reasonApplied.json()) as { items: { number: number }[]; total: number }
+  assert.equal(reasonPage.total, 1)
+  assert.equal(reasonPage.items[0]!.number, fx.issueNumber, '按 closeReason 视图查询命中')
+
   // 仅自己可见 / 可删
   const memberList = await fx.app.request('/api/v1/saved-views', { headers: { cookie: fx.memberCookie } })
   assert.equal(((await memberList.json()) as { total: number }).total, 0)

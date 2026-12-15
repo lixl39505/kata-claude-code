@@ -71,6 +71,8 @@ export type BatchResultItem =
 export interface IssueFilters {
   projectId?: string
   state?: IssueState
+  /** 关闭原因精确匹配（合同 §4; OPEN 票 closeReason 恒空, 天然仅命中 CLOSED 票） */
+  closeReason?: CloseReason
   /** user id | 'none'（无人负责桶）; 'me' 由调用方解析为当前用户 id */
   assignee?: string | 'none'
   priority?: Priority
@@ -550,6 +552,7 @@ export async function listIssues(
   }
   if (filters.projectId !== undefined) conditions.push(eq(issues.projectId, filters.projectId))
   if (filters.state !== undefined) conditions.push(eq(issues.state, filters.state))
+  if (filters.closeReason !== undefined) conditions.push(eq(issues.closeReason, filters.closeReason))
   if (filters.assignee === 'none') conditions.push(isNull(issues.assigneeId))
   else if (filters.assignee !== undefined) conditions.push(eq(issues.assigneeId, filters.assignee))
   if (filters.priority !== undefined) conditions.push(eq(issues.priority, filters.priority))

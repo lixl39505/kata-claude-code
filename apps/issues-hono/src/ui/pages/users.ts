@@ -1,13 +1,13 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
-import { Layout } from '../layout.ts'
+import { Layout, type PageUserContext } from '../layout.ts'
 import { BOOTSTRAP_ADMIN_EMAIL } from '../../services/users.ts'
 import type { UserRow } from '../../services/auth.ts'
 
 const ROLES = ['ADMIN', 'MEMBER', 'VIEWER'] as const
 
 /** 用户管理页（requirements「用户管理」）：列表 / 创建 / 角色变更 / 软删除 / 重置密码 */
-export function usersPage(props: { user: UserRow; unreadCount?: number; items: UserRow[]; error?: string; notice?: string }) {
+export function usersPage(props: PageUserContext & { items: UserRow[]; error?: string; notice?: string }) {
   return Layout({
     title: '用户管理',
     user: props.user,

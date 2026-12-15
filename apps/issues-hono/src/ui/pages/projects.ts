@@ -1,11 +1,11 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
-import { Layout } from '../layout.ts'
+import { Layout, type PageUserContext } from '../layout.ts'
 import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 
 /** 项目列表（requirements「项目」）：ADMIN 见全部, MEMBER / VIEWER 仅所属; ADMIN 可创建 */
-export function projectsPage(props: { user: UserRow; unreadCount?: number; items: ProjectRow[]; error?: string; notice?: string }) {
+export function projectsPage(props: PageUserContext & { items: ProjectRow[]; error?: string; notice?: string }) {
   return Layout({
     title: '项目',
     user: props.user,
@@ -60,12 +60,10 @@ function rows(items: ProjectRow[]): HtmlEscapedString | Promise<HtmlEscapedStrin
 }
 
 /** 项目详情 + 成员管理（requirements「成员管理」）：仅 ADMIN 可增删成员 */
-export function projectDetailPage(props: {
-  user: UserRow
+export function projectDetailPage(props: PageUserContext & {
   project: ProjectRow
   members: Array<{ user: UserRow; owner: boolean }>
   candidates: UserRow[]
-  unreadCount?: number
   error?: string
   notice?: string
 }) {

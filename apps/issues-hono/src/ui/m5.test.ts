@@ -47,6 +47,10 @@ test('顶部导航未读角标: 有未读显示数字, 已读后消失', async (
   const html = await withBadge.text()
   assert.match(html, /href="\/notifications">通知<span class="badge" data-tone="danger">1<\/span>/)
 
+  // 项目列表页曾漏传 unreadCount（页面 props 可选掩盖）→ 必填化后一并钉住
+  const projectsHtml = await (await s.app.request('/projects', { headers: { cookie: s.cookie } })).text()
+  assert.match(projectsHtml, /href="\/notifications">通知<span class="badge" data-tone="danger">1<\/span>/, '项目列表页同样显示角标')
+
   await s.app.request('/notifications/read-all', { method: 'POST', headers: { cookie: s.cookie } })
   const afterRead = await s.app.request('/issues', { headers: { cookie: s.cookie } })
   const afterHtml = await afterRead.text()

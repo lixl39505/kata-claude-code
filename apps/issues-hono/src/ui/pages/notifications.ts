@@ -1,18 +1,15 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
-import { Layout } from '../layout.ts'
-import type { UserRow } from '../../services/auth.ts'
+import { Layout, type PageUserContext } from '../layout.ts'
 import type { NotificationRow } from '../../services/notifications.ts'
 
 /**
  * 通知页（roadmap M5）：仅自己的通知, 时间倒序; MPA + 评论锚点跳转
  * （§6 模式 6：普通导航 + @view-transition + :target, htmx 不介入）。
  */
-export function notificationsPage(props: {
-  user: UserRow
+export function notificationsPage(props: PageUserContext & {
   items: NotificationRow[]
   total: number
-  unreadCount: number
   page: number
   perPage: number
   error?: string

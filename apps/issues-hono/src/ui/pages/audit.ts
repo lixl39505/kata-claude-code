@@ -1,17 +1,14 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
-import { Layout } from '../layout.ts'
-import type { UserRow } from '../../services/auth.ts'
+import { Layout, type PageUserContext } from '../layout.ts'
 import type { AuditEntryDetail } from '../../services/audit.ts'
 
 /** 审计日志页（roadmap M4）：ADMIN 与 VIEWER 可读, 稳定序时间倒序 */
-export function auditLogsPage(props: {
-  user: UserRow
+export function auditLogsPage(props: PageUserContext & {
   items: AuditEntryDetail[]
   total: number
   page: number
   perPage: number
-  unreadCount?: number
   error?: string
 }): HtmlEscapedString | Promise<HtmlEscapedString> {
   const pages = Math.max(1, Math.ceil(props.total / props.perPage))

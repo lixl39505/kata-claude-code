@@ -186,7 +186,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
 
   app.get('/projects', requireSession, async (c) => {
     const { items } = await listProjects(db, c.get('user'), { page: 1, perPage, offset: 0 }, false)
-    return c.html(projectsPage({ user: c.get('user'), items }))
+    return c.html(projectsPage({ user: c.get('user'), items, unreadCount: c.get('unreadCount') }))
   })
 
   app.post('/projects', requireSession, requireAdmin, async (c) => {

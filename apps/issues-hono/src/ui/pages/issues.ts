@@ -1,6 +1,6 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
-import { Layout } from '../layout.ts'
+import { Layout, type PageUserContext } from '../layout.ts'
 import { splitCsv } from '../../lib/csv.ts'
 import type { CloseReason } from '../../lib/schemas.ts'
 import type { UserRow } from '../../services/auth.ts'
@@ -36,14 +36,12 @@ export interface ListQuery {
   perPage: number
 }
 
-export interface ListData {
-  user: UserRow
+export interface ListData extends PageUserContext {
   items: IssueDetail[]
   total: number
   query: ListQuery
   projects: ProjectRow[]
   savedViews: SavedViewRow[]
-  unreadCount?: number
   notice?: string
   error?: string
 }
@@ -316,15 +314,13 @@ export function batchToolbar(user: UserRow): HtmlEscapedString | Promise<HtmlEsc
 
 // ---------- 详情页 ----------
 
-export interface DetailData {
-  user: UserRow
+export interface DetailData extends PageUserContext {
   detail: IssueDetail
   members: UserRow[]
   comments: CommentDetail[]
   /** 阻塞边 / 子票（M6: 详情展示与编辑） */
   blockers: IssueSummaryDetail[]
   children: IssueSummaryDetail[]
-  unreadCount?: number
   error?: string
   notice?: string
 }
@@ -561,12 +557,10 @@ function canDeleteComment(user: UserRow, entry: CommentDetail): boolean {
 
 // ---------- 创建表单 ----------
 
-export interface NewIssueData {
-  user: UserRow
+export interface NewIssueData extends PageUserContext {
   projects: ProjectRow[]
   selectedProject: ProjectRow | null
   members: UserRow[]
-  unreadCount?: number
   values?: { title?: string; body?: string; priority?: string }
   error?: string
 }

@@ -2,9 +2,15 @@ import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
 import type { UserRow } from '../services/auth.ts'
 
+/** 登录页面的布局上下文（Data Clump 收拢: user 与未读角标恒成对, 各页面 props 复用本类型） */
+export interface PageUserContext {
+  user: UserRow
+  unreadCount: number
+}
+
 /**
  * 自定义 Layout（docs/architecture.md §2）：整页骨架 + 登录后的顶部导航。
- * unreadCount 为当前用户通知未读数（> 0 时显示角标, 由各页面数据带入）。
+ * user 与 unreadCount 恒成对传入（登录页两者皆缺）; 未读数 > 0 显示角标。
  */
 export function Layout(props: {
   title: string

@@ -1,15 +1,12 @@
 import { html } from 'hono/html'
-import { Layout } from '../layout.ts'
-import type { UserRow } from '../../services/auth.ts'
+import { Layout, type PageUserContext } from '../layout.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 import type { IssueDetail } from '../../services/issues.ts'
 import type { NotificationRow } from '../../services/notifications.ts'
 import type { ApiTokenRow } from '../../services/api-tokens.ts'
 
 /** Profile（requirements「Profile」）：基本信息 / 我的项目 / 分配给我的 / @ 我的评论 / 密码 / API Token */
-export interface ProfileData {
-  user: UserRow
-  unreadCount?: number
+export interface ProfileData extends PageUserContext {
   error?: string
   notice?: string
   myProjects: ProjectRow[]

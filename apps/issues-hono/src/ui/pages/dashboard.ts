@@ -1,8 +1,7 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
-import { Layout } from '../layout.ts'
+import { Layout, type PageUserContext } from '../layout.ts'
 import type { CloseReason } from '../../lib/schemas.ts'
-import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 import type { DashboardStats } from '../../services/dashboard.ts'
 
@@ -11,12 +10,10 @@ import type { DashboardStats } from '../../services/dashboard.ts'
  * 按可访问 Project 切换; 卡片跳转到带对应筛选的 Issue 列表
  * （closeReason 分布逐卡跳 state=closed&closeReason=<reason>, 合同 §4）。
  */
-export function dashboardPage(props: {
-  user: UserRow
+export function dashboardPage(props: PageUserContext & {
   stats: DashboardStats
   projects: ProjectRow[]
   selectedProjectId?: string
-  unreadCount: number
 }): HtmlEscapedString | Promise<HtmlEscapedString> {
   const projectParam = props.selectedProjectId ? `project=${props.selectedProjectId}` : ''
   const listUrl = (state?: 'open' | 'closed', closeReason?: CloseReason) => {

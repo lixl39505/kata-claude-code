@@ -203,6 +203,15 @@ export async function assertIssueNumberVisible(db: NodeSQLiteDatabase, actor: Us
 }
 
 /**
+ * Issue 编辑资格单一判定（requirements「labels 规则」「阻塞边与子票」）:
+ * ADMIN 任意, 其余仅创建者; VIEWER 不可能为创建者。
+ * assertIssueEditor / applyIssuePatch / UI 渲染层共用（勿在渲染层复刻, Standards B6）。
+ */
+export function canEditIssue(actor: Pick<UserRow, 'id' | 'role'>, issue: Pick<IssueRow, 'createdById'>): boolean {
+  return actor.role === 'ADMIN' || issue.createdById === actor.id
+}
+
+/**
  * 编辑该 Issue（标题 / 描述 / 标签 / 阻塞边 / 子票挂载）权限:
  * ADMIN 任意, 其余仅创建者; VIEWER 只读（requirements「labels 规则」「阻塞边与子票」）。
  * 不存在或无权访问 → 404 先行（不泄露存在性）。
@@ -211,7 +220,7 @@ async function assertIssueEditor(db: NodeSQLiteDatabase, actor: UserRow, number:
   const { issue, project } = await loadIssueWithProject(db, number)
   await assertIssueVisible(db, actor, project)
   if (actor.role === 'VIEWER') throw new AppError('FORBIDDEN', 'VIEWER 只读')
-  if (actor.role !== 'ADMIN' && issue.createdById !== actor.id) {
+  if (!canEditIssue(actor, issue)) {
     throw new AppError('FORBIDDEN', '仅创建者或 ADMIN 可编辑该 Issue')
   }
 }
@@ -414,8 +423,7 @@ async function applyIssuePatch(db: NodeSQLiteDatabase, actor: UserRow, number: n
   // 字段级权限（任一字段无权限则整体拒绝）; labels 编辑权限与标题 / 描述一致（requirements「labels 规则」）
   if (
     ('title' in patch || 'body' in patch || ('labels' in patch && patch.labels !== undefined)) &&
-    actor.role !== 'ADMIN' &&
-    issue.createdById !== actor.id
+    !canEditIssue(actor, issue)
   ) {
     throw new AppError('FORBIDDEN', '仅创建者或 ADMIN 可编辑标题、描述与标签')
   }

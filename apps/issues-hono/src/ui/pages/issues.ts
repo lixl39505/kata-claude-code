@@ -5,6 +5,7 @@ import { splitCsv } from '../../lib/csv.ts'
 import type { CloseReason } from '../../lib/schemas.ts'
 import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
+import { canEditIssue } from '../../services/issues.ts'
 import type { IssueDetail, IssueFilters, IssueSummaryDetail, SortField, SortOrder } from '../../services/issues.ts'
 import type { CommentDetail } from '../../services/comments.ts'
 import type { SavedViewRow } from '../../services/saved-views.ts'
@@ -330,11 +331,11 @@ export function issueDetailPage(data: DetailData): HtmlEscapedString | Promise<H
   const { issue, project, assignee, createdBy } = detail
   const isAdmin = user.role === 'ADMIN'
   const isViewer = user.role === 'VIEWER'
-  const isCreator = createdBy.id === user.id
   const isAssignee = assignee?.id === user.id
   const open = issue.state === 'OPEN'
-  /** 标签 / 阻塞边 / 子票编辑权 = 编辑该 Issue（创建者或 ADMIN, VIEWER 只读） */
-  const canEditRelations = isAdmin || isCreator
+  /** 标签 / 阻塞边 / 子票 / 标题描述编辑权 = 编辑该 Issue（创建者或 ADMIN, VIEWER 只读）,
+   * 与 service 层共用单一判定（canEditIssue） */
+  const canEditRelations = canEditIssue(user, issue)
   return Layout({
     title: `#${issue.number} ${issue.title}`,
     user,
@@ -477,7 +478,7 @@ export function issueDetailPage(data: DetailData): HtmlEscapedString | Promise<H
           </label>
           <button class="button" type="submit">保存</button>
         </form>
-        ${isAdmin || isCreator
+        ${canEditRelations
           ? html`<form method="post" action="/issues/${issue.number}/edit" class="stack">
               <div class="field">
                 <label for="edit-title">标题</label>

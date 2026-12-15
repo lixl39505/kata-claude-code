@@ -6,7 +6,7 @@ import { issues, users } from '../db/schema.ts'
 import type { UserRow } from './auth.ts'
 import { addMember, createProject } from './projects.ts'
 import type { ProjectRow } from './projects.ts'
-import { batchIssues, createIssue, deleteIssue, getIssue, listIssues, patchIssue, type CreateIssueData } from './issues.ts'
+import { batchIssues, canEditIssue, createIssue, deleteIssue, getIssue, listIssues, patchIssue, type CreateIssueData } from './issues.ts'
 import { AppError } from '../lib/errors.ts'
 
 interface SeedIssueOptions extends Partial<CreateIssueData> {
@@ -154,6 +154,16 @@ test('title/body: 创建者与 ADMIN 可编辑, 其他 MEMBER → FORBIDDEN', as
     patchIssue(fx.db, otherMember, issue.number, { title: '越权' }),
     (error) => assertCode(error, 'FORBIDDEN'),
   )
+})
+
+test('canEditIssue: ADMIN 任意, 创建者可, 非创建者 MEMBER 与 VIEWER 否（渲染层与 service 共用单一判定）', async () => {
+  const fx = await setup()
+  const { issue } = await seedIssue(fx) // member 创建
+  assert.equal(canEditIssue(fx.admin, issue), true)
+  assert.equal(canEditIssue(fx.member, issue), true, '创建者')
+  const collaborator = await insertUser(fx.db, { role: 'MEMBER', name: 'Collab' })
+  assert.equal(canEditIssue(collaborator, issue), false)
+  assert.equal(canEditIssue(fx.viewer, issue), false, 'VIEWER 只读')
 })
 
 test('state: ADMIN 任意, MEMBER 仅自己负责的, VIEWER 任何写 → FORBIDDEN', async () => {

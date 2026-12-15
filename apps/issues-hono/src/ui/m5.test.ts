@@ -88,12 +88,20 @@ test('Dashboard 页: 统计卡片 + 范围切换 + 跳转链接带筛选', async
   assert.match(html, /总 Issue/)
   assert.match(html, /closeReason 分布/)
   assert.match(html, /href="\/issues\?state=open"/, '缺省范围跳转')
+  for (const reason of ['COMPLETED', 'NOT_PLANNED', 'DUPLICATE']) {
+    assert.match(html, new RegExp(`href="/issues\\?state=closed&amp;closeReason=${reason}"`), `${reason} 卡逐卡直跳`)
+  }
   assert.match(html, /\/dashboard\?project=[0-9a-f-]{36}/, '范围切换含项目 id')
 
   const [project] = await s.db.select().from(projectsTable)
   const scoped = await s.app.request(`/dashboard?project=${project!.id}`, { headers: { cookie: s.cookie } })
   const scopedHtml = await scoped.text()
   assert.match(scopedHtml, new RegExp(`href="/issues\\?project=${project!.id}&amp;state=open"`), '指定项目后跳转带 project')
+  assert.match(
+    scopedHtml,
+    new RegExp(`href="/issues\\?project=${project!.id}&amp;state=closed&amp;closeReason=NOT_PLANNED"`),
+    '指定项目后 closeReason 卡跳转携带范围',
+  )
   assert.match(scopedHtml, new RegExp(`href="/dashboard\\?project=${project!.id}" aria-current="true"`), '活跃范围标 aria-current')
   assert.equal(scopedHtml.split('aria-current="true"').length - 1, 1, '仅一个范围标 aria-current')
 

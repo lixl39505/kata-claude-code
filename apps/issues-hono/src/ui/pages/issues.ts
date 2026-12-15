@@ -1,6 +1,7 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
 import { Layout } from '../layout.ts'
+import type { CloseReason } from '../../lib/schemas.ts'
 import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 import type { IssueDetail, IssueFilters, IssueSummaryDetail, SortField, SortOrder } from '../../services/issues.ts'
@@ -15,11 +16,14 @@ import type { SavedViewRow } from '../../services/saved-views.ts'
  */
 
 export const PRIORITIES = ['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as const
-const CLOSE_REASONS = ['COMPLETED', 'NOT_PLANNED', 'DUPLICATE'] as const
+/** 关闭原因枚举（合同 §4; UI 轨 listQueryFrom 校验用） */
+export const CLOSE_REASONS = ['COMPLETED', 'NOT_PLANNED', 'DUPLICATE'] as const
 
 export interface ListQuery {
   project?: string
   state?: 'OPEN' | 'CLOSED'
+  /** 关闭原因精确匹配（合同 §4; Dashboard 统计卡片逐卡跳转入口） */
+  closeReason?: CloseReason
   assignee?: string
   priority?: string
   /** 逗号分隔标签 / 'none'（合同 §4; M6 起 UI 一等参数） */
@@ -198,20 +202,11 @@ function savedViewHref(view: SavedViewRow): string {
   return `/issues${serialized ? `?${serialized}` : ''}`
 }
 
-/** 当前筛选 → 隐藏域（仅非缺省键, 与 savedViewHref 同一序列化口径） */
+/** 当前筛选 → 隐藏域（与 buildQueryUrl 同一序列化口径; 分页不入视图——QUERY_KEYS 无 page） */
 function hiddenQueryInputs(query: ListQuery): HtmlEscapedString | Promise<HtmlEscapedString> {
-  const values: Array<[string, string | undefined]> = [
-    ['project', query.project],
-    ['state', query.state === 'OPEN' ? 'open' : query.state === 'CLOSED' ? 'closed' : undefined],
-    ['assignee', query.assignee],
-    ['priority', query.priority],
-    ['labels', query.labels],
-    ['no_open_blockers', query.noOpenBlockers ? 'true' : undefined],
-    ['sort', query.sort !== 'number' ? query.sort : undefined],
-    ['order', query.order !== 'asc' || query.sort !== 'number' ? query.order : undefined],
-  ]
-  return html`${values.map(
-    ([name, value]) => (value ? html`<input type="hidden" name="${name}" value="${value}">` : ''),
+  const params = new URLSearchParams(serializeQuery(query, { page: undefined }))
+  return html`${[...params.entries()].map(
+    ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
   )}`
 }
 
@@ -248,11 +243,13 @@ function pageLink(query: ListQuery, page: number, label: string): HtmlEscapedStr
   return html`<a href="${href}" hx-get="${href}" hx-target="#issue-region" hx-swap="outerHTML" hx-push-url="true">${label}</a>`
 }
 
-export function buildQueryUrl(query: ListQuery, overrides: Record<string, string>): string {
+/** 「缺省键不输出」的唯一序列化口径（排序 / 分页链接与 saved-view 隐藏域共用, 勿另维护键表） */
+function serializeQuery(query: ListQuery, overrides: Record<string, string | undefined> = {}): string {
   const params = new URLSearchParams()
   const merged: Record<string, string | undefined> = {
     project: query.project,
     state: query.state === 'OPEN' ? 'open' : query.state === 'CLOSED' ? 'closed' : undefined,
+    closeReason: query.closeReason,
     assignee: query.assignee,
     priority: query.priority,
     labels: query.labels,
@@ -265,7 +262,11 @@ export function buildQueryUrl(query: ListQuery, overrides: Record<string, string
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined && value !== '') params.set(key, value)
   }
-  const serialized = params.toString()
+  return params.toString()
+}
+
+export function buildQueryUrl(query: ListQuery, overrides: Record<string, string | undefined>): string {
+  const serialized = serializeQuery(query, overrides)
   return `/issues${serialized ? `?${serialized}` : ''}`
 }
 
@@ -631,6 +632,7 @@ export function filtersFromQuery(query: ListQuery, currentUserId: string): Issue
   const filters: IssueFilters = {}
   if (query.project) filters.projectId = query.project
   if (query.state) filters.state = query.state
+  if (query.closeReason) filters.closeReason = query.closeReason
   if (query.assignee === 'me') filters.assignee = currentUserId
   else if (query.assignee) filters.assignee = query.assignee
   if (query.priority) filters.priority = query.priority as IssueFilters['priority']

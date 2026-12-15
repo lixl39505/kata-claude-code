@@ -55,7 +55,7 @@ import { loginPage } from './pages/login.ts'
 import { profilePage } from './pages/profile.ts'
 import { projectDetailPage, projectsPage } from './pages/projects.ts'
 import { usersPage } from './pages/users.ts'
-import { commentsRegion, filtersFromQuery, issueDetailPage, issueRegion, issuesPage, newIssuePage } from './pages/issues.ts'
+import { CLOSE_REASONS, commentsRegion, filtersFromQuery, issueDetailPage, issueRegion, issuesPage, newIssuePage } from './pages/issues.ts'
 import { auditLogsPage } from './pages/audit.ts'
 import { createComment, deleteComment, listComments } from '../services/comments.ts'
 import { listAuditLogs } from '../services/audit.ts'
@@ -66,7 +66,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../services/notifications.ts'
-import { createSavedView, deleteSavedView, listSavedViews, parseSavedViewQuery } from '../services/saved-views.ts'
+import { QUERY_KEYS, createSavedView, deleteSavedView, listSavedViews, parseSavedViewQuery } from '../services/saved-views.ts'
 import { createApiToken, listApiTokens, revokeApiToken } from '../services/api-tokens.ts'
 import { listOwnProjects } from '../services/projects.ts'
 import { getDashboard } from '../services/dashboard.ts'
@@ -251,12 +251,14 @@ export function createUiApp(db: NodeSQLiteDatabase) {
 
   const ISSUE_SORTS: SortField[] = ['number', 'created_at', 'updated_at', 'priority']
 
-  /** 服务端钳制分页（§6 模式 3）+ 查询参数归一化; URL 为唯一事实来源（§6 模式 2） */
+  /** 服务端钳制分页（§6 模式 3）+ 查询参数归一化; URL 为唯一事实来源（§6 模式 2）。
+   * 非法值宽容降级（非法 sort 归 number, 非法 closeReason 丢弃）, 不像 API 轨 400 */
   function listQueryFrom(c: Context<UiEnv, string>) {
     const params = new URL(c.req.url).searchParams
     const sortRaw = params.get('sort') ?? 'number'
     const orderRaw = params.get('order') ?? 'asc'
     const stateRaw = params.get('state')
+    const closeReasonRaw = (params.get('closeReason') ?? '').toUpperCase()
     const pageRaw = Number(params.get('page'))
     const perPageRaw = Number(params.get('per_page'))
     const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1
@@ -269,6 +271,9 @@ export function createUiApp(db: NodeSQLiteDatabase) {
           : stateRaw === 'closed' || stateRaw === 'CLOSED'
             ? ('CLOSED' as const)
             : undefined,
+      closeReason: (CLOSE_REASONS as readonly string[]).includes(closeReasonRaw)
+        ? (closeReasonRaw as CloseReason)
+        : undefined,
       assignee: params.get('assignee') ?? undefined,
       priority: params.get('priority') ?? undefined,
       labels: params.get('labels') ?? undefined,
@@ -567,8 +572,9 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     let notice: string | undefined
     let error: string | undefined
     try {
+      // raw 键表复用 services QUERY_KEYS 白名单（键面与 API 轨同源, 勿另维护一份）
       const raw: Record<string, unknown> = {}
-      for (const key of ['project', 'state', 'assignee', 'priority', 'labels', 'no_open_blockers', 'sort', 'order']) {
+      for (const key of QUERY_KEYS) {
         const value = form[key]
         if (value !== undefined && String(value) !== '') raw[key] = String(value)
       }

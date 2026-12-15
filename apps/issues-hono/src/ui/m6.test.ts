@@ -219,6 +219,41 @@ test('列表 labels / no_open_blockers 筛选与 Saved View 往返', async () =>
   assert.match(withViews, /href="\/issues\?[^"]*labels=bug[^"]*"/, '视图链接带 labels')
 })
 
+test('列表 closeReason 参数往返: 过滤生效, 非法值宽容降级, 隐藏域与视图携带', async () => {
+  const s = await session()
+  const fx = await fixture(s)
+  await patchIssue(s.db, fx.member, fx.issueNumber, { state: 'CLOSED', closeReason: 'NOT_PLANNED' })
+  const other = await createIssue(s.db, fx.member, { projectId: fx.projectId, title: '开着票', body: '', priority: 'MEDIUM', assignee: null })
+
+  const filtered = await (await s.app.request('/issues?state=closed&closeReason=NOT_PLANNED', { headers: { cookie: fx.memberCookie } })).text()
+  assert.match(filtered, new RegExp(`#${fx.issueNumber}<`))
+  assert.doesNotMatch(filtered, new RegExp(`#${other.issue.number}<`), '其余票被过滤')
+
+  // 不带 state 单用: OPEN 票 closeReason 恒空, 同样仅命中 CLOSED 票
+  const solo = await (await s.app.request('/issues?closeReason=NOT_PLANNED', { headers: { cookie: fx.memberCookie } })).text()
+  assert.match(solo, new RegExp(`#${fx.issueNumber}<`))
+  assert.doesNotMatch(solo, new RegExp(`#${other.issue.number}<`))
+
+  // 非法枚举 UI 轨宽容降级（不 400, 按无此筛选处理, 与 API 轨 400 分工）
+  const bogus = await (await s.app.request('/issues?closeReason=BOGUS', { headers: { cookie: fx.memberCookie } })).text()
+  assert.match(bogus, new RegExp(`#${fx.issueNumber}<`))
+  assert.match(bogus, new RegExp(`#${other.issue.number}<`), '非法值不生效, 全量返回')
+
+  // 隐藏域与链接携带（参数不因保存视图 / 排序翻页丢失）
+  assert.match(filtered, /name="closeReason" value="NOT_PLANNED"/, '隐藏域携带 closeReason')
+  assert.match(filtered, /href="\/issues\?[^"]*closeReason=NOT_PLANNED[^"]*"/, '排序链接保留 closeReason')
+
+  const saved = await s.app.request('/saved-views', {
+    method: 'POST',
+    headers: { ...FORM, 'HX-Request': 'true', 'HX-Target': 'issue-region', cookie: fx.memberCookie },
+    body: 'name=弃置视图&closeReason=NOT_PLANNED',
+  })
+  assert.equal(saved.status, 200)
+  const withViews = await (await s.app.request('/issues?closeReason=NOT_PLANNED', { headers: { cookie: fx.memberCookie } })).text()
+  assert.match(withViews, /弃置视图/, '视图已保存')
+  assert.match(withViews, /href="\/issues\?closeReason=NOT_PLANNED"/, '视图链接回放 closeReason')
+})
+
 test('列表 Frontier 组合经 UI 可达: state=open&assignee=none&no_open_blockers=true', async () => {
   const s = await session()
   const fx = await fixture(s)

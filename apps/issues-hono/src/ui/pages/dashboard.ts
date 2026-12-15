@@ -33,7 +33,10 @@ export function dashboardPage(props: {
         ${scopes.map((scope) => {
           const href = scope.id ? `/dashboard?project=${scope.id}` : '/dashboard'
           const active = (scope.id ?? undefined) === props.selectedProjectId
-          return html`<a href="${href}" ${active ? 'aria-current="true"' : ''}>${scope.name}</a>`
+          // aria-current 用整元素两分支: 插值字符串会被 hono/html 转义出非法属性值
+          return active
+            ? html`<a href="${href}" aria-current="true">${scope.name}</a>`
+            : html`<a href="${href}">${scope.name}</a>`
         })}
       </nav>
       <div class="dashboard-grid">

@@ -77,12 +77,4 @@
     gap: var(--spacing-1);
     align-items: center;
   }
-
-  & input[name='name'] {
-    padding: var(--spacing-1) var(--spacing-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
-    color: var(--color-text);
-  }
 }

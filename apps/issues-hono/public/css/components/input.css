@@ -1,3 +1,24 @@
+/* 输入控件视觉单一来源: .field 内原生控件与独立 .input 共用; 尺寸变体按 css.md §7 用 data-size */
+input:where(.input),
+.field > input,
+.field > select {
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+
+  &[data-size='sm'] {
+    padding: var(--spacing-1) var(--spacing-2);
+    border-radius: var(--radius-sm);
+  }
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -5,19 +26,5 @@
 
   & > label {
     font-size: var(--font-size-sm);
-  }
-
-  & > input,
-  & > select {
-    padding: var(--spacing-2) var(--spacing-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-    color: var(--color-text);
-
-    &:focus-visible {
-      outline: 2px solid var(--color-primary);
-      outline-offset: 1px;
-    }
   }
 }

@@ -181,7 +181,7 @@ function savedViewsBlock(data: ListData): HtmlEscapedString | Promise<HtmlEscape
       >删</button>
     </span>`)}
     <form class="inline-form" hx-post="/saved-views" hx-target="#issue-region" hx-swap="outerHTML">
-      <input name="name" placeholder="保存当前视图为…" aria-label="视图名称" required>
+      <input class="input" data-size="sm" name="name" placeholder="保存当前视图为…" aria-label="视图名称" required>
       ${hiddenQueryInputs(data.query)}
       <button class="button" data-variant="outline" type="submit">保存视图</button>
     </form>

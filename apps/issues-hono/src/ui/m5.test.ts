@@ -94,6 +94,8 @@ test('Dashboard 页: 统计卡片 + 范围切换 + 跳转链接带筛选', async
   const scoped = await s.app.request(`/dashboard?project=${project!.id}`, { headers: { cookie: s.cookie } })
   const scopedHtml = await scoped.text()
   assert.match(scopedHtml, new RegExp(`href="/issues\\?project=${project!.id}&amp;state=open"`), '指定项目后跳转带 project')
+  assert.match(scopedHtml, new RegExp(`href="/dashboard\\?project=${project!.id}" aria-current="true"`), '活跃范围标 aria-current')
+  assert.equal(scopedHtml.split('aria-current="true"').length - 1, 1, '仅一个范围标 aria-current')
 
   const member = await insertUser(s.db, { role: 'MEMBER' })
   const memberLogin = await login(s.db, { email: member.email, password: 'password-8a' })
@@ -114,6 +116,7 @@ test('Saved View 区块: 服务端预置视图渲染为链接 + 删除按钮; re
   assert.match(html, /hx-get="\/issues\?priority=HIGH&amp;sort=priority"/, '视图链接预填查询参数')
   assert.match(html, new RegExp(`hx-post="/saved-views/${view.id}/delete"`), '删除按钮')
   assert.match(html, /name="name"/, '保存表单')
+  assert.match(html, /class="input" data-size="sm" name="name"/, '保存输入框复用 input 组件（sm 变体）')
   assert.match(html, /保存视图/)
 
   // region 保存：带当前筛选的隐藏域 + name → notice 回显

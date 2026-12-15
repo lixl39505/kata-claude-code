@@ -30,7 +30,7 @@
 - 单组织
 - 固定 RBAC（系统级 ADMIN / MEMBER / VIEWER + Project 成员关系）
 - 基础状态流转
-- 多条件组合列表筛选（project / state / assignee / priority / labels）与排序（创建时间 / 更新时间 / priority 业务权重）
+- 多条件组合列表筛选（project / state / closeReason / assignee / priority / labels）与排序（创建时间 / 更新时间 / priority 业务权重）
 - 效率型能力：批量操作（状态 / 指派）、预设视图、个人保存视图、Dashboard 统计、通知
 - agent 接入：API Token 认证、Frontier 查询、标签、阻塞边与子票
 - 追踪器接入面：JSON REST API + Tracker Doc 模板
@@ -263,7 +263,7 @@ Issue
 - priority 变更权限：ADMIN 任意 Issue；MEMBER 所属 Project 内任意 Issue；VIEWER 只读
 - 认领语义：将 assignee 设为自己仅在该 Issue 当前无人负责时生效；已被指派时该操作按冲突处理
 - 状态变更必须合法（OPEN ↔ CLOSED）
-- 可按 project / state / assignee / priority / labels 过滤（assignee 支持「无人」桶，labels 支持「无标签」桶）
+- 可按 project / state / closeReason / assignee / priority / labels 过滤（assignee 支持「无人」桶，labels 支持「无标签」桶；closeReason 精确匹配关闭原因，统计卡片跳转依赖此参数）
 - 可按创建时间、更新时间或 priority 业务权重排序
 - 批量操作（状态 / 指派）对 ADMIN 开放；MEMBER 逐条校验（状态变更要求为 assignee）；VIEWER 禁止
 

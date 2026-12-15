@@ -71,6 +71,7 @@ Issue 列表筛选参数：
 |---|---|---|
 | `project` | project id | 限定 Project |
 | `state` | `open` / `closed` | 限定状态；缺省 = 全部 |
+| `closeReason` | `COMPLETED` / `NOT_PLANNED` / `DUPLICATE` | 关闭原因精确匹配；OPEN 票 closeReason 恒为空，故本筛选天然仅命中 CLOSED 票，可单用或与 `state=closed` 组合 |
 | `assignee` | user id / `me` / `none` | `me` = 当前用户；`none` = 无人负责（unassigned 桶） |
 | `priority` | `URGENT` / `HIGH` / `MEDIUM` / `LOW` | 精确匹配 |
 | `labels` | 逗号分隔标签 / `none` | 多值取交集（AND）；`none` = 无标签（unlabeled 桶） |

@@ -1,6 +1,7 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
 import { Layout } from '../layout.ts'
+import { splitCsv } from '../../lib/csv.ts'
 import type { CloseReason } from '../../lib/schemas.ts'
 import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
@@ -638,7 +639,7 @@ export function filtersFromQuery(query: ListQuery, currentUserId: string): Issue
   if (query.priority) filters.priority = query.priority as IssueFilters['priority']
   if (query.labels === 'none') filters.labels = 'none'
   else if (query.labels) {
-    const labels = query.labels.split(',').map((label) => label.trim()).filter((label) => label !== '')
+    const labels = splitCsv(query.labels)
     if (labels.length > 0) filters.labels = labels
   }
   if (query.noOpenBlockers) filters.noOpenBlockers = true

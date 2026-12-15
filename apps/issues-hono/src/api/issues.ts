@@ -17,6 +17,7 @@ import {
   type IssueFilters,
 } from '../services/issues.ts'
 import { AppError } from '../lib/errors.ts'
+import { splitCsv } from '../lib/csv.ts'
 import {
   AddBlockedByInput,
   AttachSubIssueInput,
@@ -51,7 +52,7 @@ export function issueRoutes(db: NodeSQLiteDatabase) {
     if (query.priority !== undefined) filters.priority = query.priority
     // labels 逗号分隔多值交集 / 'none' 无标签桶（合同 §4）
     if (query.labels !== undefined) {
-      filters.labels = query.labels === 'none' ? 'none' : query.labels.split(',').map((label) => label.trim()).filter((label) => label !== '')
+      filters.labels = query.labels === 'none' ? 'none' : splitCsv(query.labels)
     }
     if (query.no_open_blockers === 'true') filters.noOpenBlockers = true
     const pagination = parsePagination(new URL(c.req.url).searchParams)

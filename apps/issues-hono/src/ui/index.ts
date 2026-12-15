@@ -35,6 +35,7 @@ import {
   type SortField,
 } from '../services/issues.ts'
 import { AppError, ERROR_STATUS } from '../lib/errors.ts'
+import { splitCsv } from '../lib/csv.ts'
 import { SESSION_COOKIE, sessionCookieOptions } from '../lib/cookies.ts'
 import {
   ChangePasswordInput,
@@ -681,10 +682,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     const number = Number(c.req.param('number'))
     const form = await c.req.parseBody()
     try {
-      const labels = String(form.labels ?? '')
-        .split(',')
-        .map((label) => label.trim())
-        .filter((label) => label !== '')
+      const labels = splitCsv(String(form.labels ?? ''))
       await patchIssue(db, c.get('user'), number, { labels })
       return c.redirect(`/issues/${number}`)
     } catch (error) {

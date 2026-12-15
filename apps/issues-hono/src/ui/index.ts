@@ -608,8 +608,10 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     return c.redirect('/issues')
   })
 
-  function renderIssueNotFound(c: Context<UiEnv, string>, error: unknown): Response | Promise<Response> {
-    if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error
+  /** Issue 不存在或无权访问：统一 404 页（不泄露存在性）。
+   * error 缺省调用用于 issueAction 的编号垃圾兜底（彼时无原始 NOT_FOUND 可验） */
+  function renderIssueNotFound(c: Context<UiEnv, string>, error?: unknown): Response | Promise<Response> {
+    if (error !== undefined && (!(error instanceof AppError) || error.code !== 'NOT_FOUND')) throw error
     c.status(404)
     return c.html(
       Layout({
@@ -619,6 +621,33 @@ export function createUiApp(db: NodeSQLiteDatabase) {
         children: html`<main class="page"><p class="alert" role="alert">Issue 不存在或无权访问。</p></main>`,
       }),
     )
+  }
+
+  /** UI 轨编号校验（仿 api 层 pathNumber）：非正整数 → VALIDATION_ERROR, 详情页横幅回显 */
+  function uiNumber(value: unknown, name: string): number {
+    const raw = Number(value)
+    if (!Number.isInteger(raw) || raw < 1) {
+      throw new AppError('VALIDATION_ERROR', `${name} 编号不合法`, { [name]: '必须为正整数' })
+    }
+    return raw
+  }
+
+  /** 详情页 POST 路由同构外壳（Standards B4）：service 动作 → 重定向详情页;
+   * NOT_FOUND → 404 页, 其余 AppError → 详情页横幅; 详情页渲染自身失败
+   * （`:number` 垃圾时 uiNumber 可先于服务层报 VALIDATION_ERROR）→ 统一 404 页兜底 */
+  async function issueAction(c: Context<UiEnv, string>, number: number, action: () => Promise<void>): Promise<Response> {
+    try {
+      await action()
+      return c.redirect(`/issues/${number}`)
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      if (error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
+      try {
+        return await renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
+      } catch {
+        return renderIssueNotFound(c)
+      }
+    }
   }
 
   app.get('/issues/:number', requireSession, async (c) => {
@@ -681,70 +710,42 @@ export function createUiApp(db: NodeSQLiteDatabase) {
   app.post('/issues/:number/labels', requireSession, async (c) => {
     const number = Number(c.req.param('number'))
     const form = await c.req.parseBody()
-    try {
+    return issueAction(c, number, async () => {
       const labels = splitCsv(String(form.labels ?? ''))
       await patchIssue(db, c.get('user'), number, { labels })
-      return c.redirect(`/issues/${number}`)
-    } catch (error) {
-      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
-      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
-    }
+    })
   })
 
   app.post('/issues/:number/blocked-by', requireSession, async (c) => {
     const number = Number(c.req.param('number'))
     const form = await c.req.parseBody()
-    try {
-      const blocker = Number(form.blocker)
-      if (!Number.isInteger(blocker) || blocker < 1) {
-        throw new AppError('VALIDATION_ERROR', 'blocker 编号不合法', { blocker: '必须为正整数' })
-      }
+    return issueAction(c, number, async () => {
+      const blocker = uiNumber(form.blocker, 'blocker')
       await addBlockedEdge(db, c.get('user'), number, blocker)
-      return c.redirect(`/issues/${number}`)
-    } catch (error) {
-      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
-      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
-    }
+    })
   })
 
   app.post('/issues/:number/blocked-by/:blockerNumber/remove', requireSession, async (c) => {
     const number = Number(c.req.param('number'))
-    const blockerNumber = Number(c.req.param('blockerNumber'))
-    try {
-      await removeBlockedEdge(db, c.get('user'), number, blockerNumber)
-      return c.redirect(`/issues/${number}`)
-    } catch (error) {
-      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
-      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
-    }
+    return issueAction(c, number, async () => {
+      await removeBlockedEdge(db, c.get('user'), number, uiNumber(c.req.param('blockerNumber'), 'blockerNumber'))
+    })
   })
 
   app.post('/issues/:number/sub-issues', requireSession, async (c) => {
     const number = Number(c.req.param('number'))
     const form = await c.req.parseBody()
-    try {
-      const child = Number(form.child)
-      if (!Number.isInteger(child) || child < 1) {
-        throw new AppError('VALIDATION_ERROR', 'child 编号不合法', { child: '必须为正整数' })
-      }
+    return issueAction(c, number, async () => {
+      const child = uiNumber(form.child, 'child')
       await attachSubIssue(db, c.get('user'), number, child)
-      return c.redirect(`/issues/${number}`)
-    } catch (error) {
-      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
-      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
-    }
+    })
   })
 
   app.post('/issues/:number/sub-issues/:childNumber/remove', requireSession, async (c) => {
     const number = Number(c.req.param('number'))
-    const childNumber = Number(c.req.param('childNumber'))
-    try {
-      await detachSubIssue(db, c.get('user'), number, childNumber)
-      return c.redirect(`/issues/${number}`)
-    } catch (error) {
-      if (error instanceof AppError && error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
-      return renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
-    }
+    return issueAction(c, number, async () => {
+      await detachSubIssue(db, c.get('user'), number, uiNumber(c.req.param('childNumber'), 'childNumber'))
+    })
   })
 
   app.post('/issues/:number/edit', requireSession, async (c) => {

@@ -219,6 +219,45 @@ test('列表 labels / no_open_blockers 筛选与 Saved View 往返', async () =>
   assert.match(withViews, /href="\/issues\?[^"]*labels=bug[^"]*"/, '视图链接带 labels')
 })
 
+test('详情页编号校验: 非正整数 blocker/child → 400 横幅; 垃圾 issue 编号统一 404 页', async () => {
+  const s = await session()
+  const fx = await fixture(s)
+
+  const badBlocker = await s.app.request(`/issues/${fx.issueNumber}/blocked-by`, {
+    method: 'POST',
+    headers: { ...FORM, cookie: fx.memberCookie },
+    body: 'blocker=abc',
+  })
+  assert.equal(badBlocker.status, 400)
+  assert.match(await badBlocker.text(), /blocker 编号不合法/)
+
+  const badChild = await s.app.request(`/issues/${fx.issueNumber}/sub-issues`, {
+    method: 'POST',
+    headers: { ...FORM, cookie: fx.memberCookie },
+    body: 'child=0',
+  })
+  assert.equal(badChild.status, 400)
+  assert.match(await badChild.text(), /child 编号不合法/)
+
+  const badPathNumber = await s.app.request(`/issues/${fx.issueNumber}/blocked-by/abc/remove`, {
+    method: 'POST',
+    headers: { cookie: fx.memberCookie },
+  })
+  assert.equal(badPathNumber.status, 400, '路径编号非正整数 → VALIDATION_ERROR（仿 api 层 pathNumber）')
+
+  const garbageIssue = await s.app.request('/issues/abc/blocked-by/5/remove', {
+    method: 'POST',
+    headers: { cookie: fx.memberCookie },
+  })
+  assert.equal(garbageIssue.status, 404, '垃圾 issue 编号经服务层 NOT_FOUND 统一 404 页')
+
+  const doubleGarbage = await s.app.request('/issues/abc/blocked-by/abc/remove', {
+    method: 'POST',
+    headers: { cookie: fx.memberCookie },
+  })
+  assert.equal(doubleGarbage.status, 404, '双垃圾时详情渲染失败, 兜底 404 页')
+})
+
 test('列表 closeReason 参数往返: 过滤生效, 非法值宽容降级, 隐藏域与视图携带', async () => {
   const s = await session()
   const fx = await fixture(s)

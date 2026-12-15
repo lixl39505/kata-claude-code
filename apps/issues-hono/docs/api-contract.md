@@ -311,10 +311,10 @@ assignee 规则：
 | `GET /notifications` | 分页参数 | `200` + `Page<Notification>`（仅自己的） | `401` |
 | `GET /notifications/unread-count` | — | `200` + `{ count: number }` | `401` |
 | `POST /notifications/:id/read` | — | `204` | `404`（不存在或不属于自己） |
-| `POST /notifications/batch-read` | `{ ids: string[] }` | `204` | `400` |
+| `POST /notifications/batch-read` | `{ ids: string[] }` | `204`（失效 / 他人的 id 静默跳过） | `400` |
 | `POST /notifications/read-all` | — | `204` | `401` |
 
-只能操作自己的通知；他人通知按 `404` 处理（不泄露存在性）。
+只能操作自己的通知；他人通知按 `404` 处理（不泄露存在性）。唯一例外是 `batch-read`：对不存在 / 他人的 id 静默跳过并统一返回 `204`，批量只作用于自己的通知，同样不泄露存在性。
 
 ### saved-views
 
@@ -422,7 +422,7 @@ curl -sS -H "Authorization: Bearer $AGENT_TOKEN" \
 
 ## 8. 附录 B：消费者接入说明（伴随面）
 
-本 API 只承载追踪器数据。消费者仓库中以下文件伴随面由其本地文件工具直接读写，API 不替代也无须替代，Tracker Doc 中已加注说明：
+本 API 的职责边界是 issue 追踪器本身。以下伴随面是 mattpocock/skills 技能生态的能力，不属于 Tracker Doc 或本系统的职责范围，对消费者而言是可选项（不使用对应技能即可忽略）；相关文件由消费者仓库的本地文件工具直接读写，API 不替代也无须替代：
 
 - `.out-of-scope/*.md`：triage 技能的知识库（被拒概念匹配、写入被拒 enhancement）
 - `GLOSSARY.md` / `docs/adr/`：domain docs（各技能 explore 前先读）

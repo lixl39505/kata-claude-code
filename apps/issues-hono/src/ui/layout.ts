@@ -2,7 +2,7 @@ import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
 import type { UserRow } from '../services/auth.ts'
 
-/** 登录页面的布局上下文（Data Clump 收拢: user 与未读角标恒成对, 各页面 props 复用本类型） */
+/** 登录后页面的布局上下文（Data Clump 收拢: user 与未读角标恒成对, 各页面 props 复用本类型; 登录页两者皆缺不经此类型） */
 export interface PageUserContext {
   user: UserRow
   unreadCount: number

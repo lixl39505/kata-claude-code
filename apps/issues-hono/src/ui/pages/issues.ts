@@ -2,7 +2,7 @@ import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
 import { Layout, type PageUserContext } from '../layout.ts'
 import { splitCsv } from '../../lib/csv.ts'
-import type { CloseReason } from '../../lib/schemas.ts'
+import { CLOSE_REASONS, type CloseReason } from '../../lib/schemas.ts'
 import type { UserRow } from '../../services/auth.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 import { canEditIssue } from '../../services/issues.ts'
@@ -18,8 +18,6 @@ import type { SavedViewRow } from '../../services/saved-views.ts'
  */
 
 export const PRIORITIES = ['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as const
-/** 关闭原因枚举（合同 §4; UI 轨 listQueryFrom 校验用） */
-export const CLOSE_REASONS = ['COMPLETED', 'NOT_PLANNED', 'DUPLICATE'] as const
 
 export interface ListQuery {
   project?: string

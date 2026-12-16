@@ -40,6 +40,7 @@ import { positiveNumber } from '../lib/numbers.ts'
 import { SESSION_COOKIE, sessionCookieOptions } from '../lib/cookies.ts'
 import {
   ChangePasswordInput,
+  CLOSE_REASONS,
   CloseReason,
   CreateIssueInput,
   CreateProjectInput,
@@ -57,7 +58,7 @@ import { loginPage } from './pages/login.ts'
 import { profilePage } from './pages/profile.ts'
 import { projectDetailPage, projectsPage } from './pages/projects.ts'
 import { usersPage } from './pages/users.ts'
-import { CLOSE_REASONS, commentsRegion, filtersFromQuery, issueDetailPage, issueRegion, issuesPage, newIssuePage } from './pages/issues.ts'
+import { commentsRegion, filtersFromQuery, issueDetailPage, issueRegion, issuesPage, newIssuePage } from './pages/issues.ts'
 import { auditLogsPage } from './pages/audit.ts'
 import { createComment, deleteComment, listComments } from '../services/comments.ts'
 import { listAuditLogs } from '../services/audit.ts'

@@ -50,7 +50,9 @@ export const IssueState = type("'OPEN' | 'CLOSED' | 'open' | 'closed'")
 // docs/api-contract.md §5 的 IssueState 为大写, 而 §6 示例与 Tracker Doc 用小写, 两者均收
 export type IssueStateInput = typeof IssueState.infer
 
-export const CloseReason = type("'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE'")
+/** 关闭原因枚举（合同 §4）——数组为单一事实源, CloseReason validator 由其派生（勿另抄字面量联合） */
+export const CLOSE_REASONS = ['COMPLETED', 'NOT_PLANNED', 'DUPLICATE'] as const
+export const CloseReason = type.enumerated(...CLOSE_REASONS)
 export type CloseReason = typeof CloseReason.infer
 
 export const Priority = type("'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW'")

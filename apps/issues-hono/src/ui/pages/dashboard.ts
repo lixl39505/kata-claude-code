@@ -1,7 +1,7 @@
 import { html } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
 import { Layout, type PageUserContext } from '../layout.ts'
-import type { CloseReason } from '../../lib/schemas.ts'
+import { CLOSE_REASONS, type CloseReason } from '../../lib/schemas.ts'
 import type { ProjectRow } from '../../services/projects.ts'
 import type { DashboardStats } from '../../services/dashboard.ts'
 
@@ -52,9 +52,9 @@ export function dashboardPage(props: PageUserContext & {
         <div class="card dashboard-card">
           <span class="dashboard-number">${props.stats.closedCount}</span>
           <span class="dashboard-reasons">
-            <a href="${listUrl('closed', 'COMPLETED')}">COMPLETED ${props.stats.closeReasons.COMPLETED}</a>
-            <a href="${listUrl('closed', 'NOT_PLANNED')}">NOT_PLANNED ${props.stats.closeReasons.NOT_PLANNED}</a>
-            <a href="${listUrl('closed', 'DUPLICATE')}">DUPLICATE ${props.stats.closeReasons.DUPLICATE}</a>
+            ${CLOSE_REASONS.map(
+              (reason) => html`<a href="${listUrl('closed', reason)}">${reason} ${props.stats.closeReasons[reason]}</a>`,
+            )}
           </span>
           <span>closeReason 分布</span>
         </div>

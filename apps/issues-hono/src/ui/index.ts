@@ -77,6 +77,13 @@ import { CreateSavedViewInput } from '../lib/schemas.ts'
 import { notificationsPage } from './pages/notifications.ts'
 import { dashboardPage } from './pages/dashboard.ts'
 
+/** 宽容枚举解析（UI 轨 URL 参数）: 大小写归一后匹配, 不合法 → undefined（UI 不 400, 与 API 轨 arktype 校验分工） */
+function parseEnum<T extends string>(values: readonly T[], raw: string | null): T | undefined {
+  if (raw === null) return undefined
+  const normalized = raw.toUpperCase()
+  return (values as readonly string[]).includes(normalized) ? (normalized as T) : undefined
+}
+
 /** htmx 服务端渲染子应用（docs/architecture.md §3–§4）：只认会话 cookie, 表单服务端校验 */
 export function createUiApp(db: NodeSQLiteDatabase) {
   const app = new Hono<UiEnv>()
@@ -255,28 +262,19 @@ export function createUiApp(db: NodeSQLiteDatabase) {
   const ISSUE_SORTS: SortField[] = ['number', 'created_at', 'updated_at', 'priority']
 
   /** 服务端钳制分页（§6 模式 3）+ 查询参数归一化; URL 为唯一事实来源（§6 模式 2）。
-   * 非法值宽容降级（非法 sort 归 number, 非法 closeReason 丢弃）, 不像 API 轨 400 */
+   * 非法值宽容降级（非法 sort 归 number, 枚举参数经 parseEnum 丢弃）, 不像 API 轨 400 */
   function listQueryFrom(c: Context<UiEnv, string>) {
     const params = new URL(c.req.url).searchParams
     const sortRaw = params.get('sort') ?? 'number'
     const orderRaw = params.get('order') ?? 'asc'
-    const stateRaw = params.get('state')
-    const closeReasonRaw = (params.get('closeReason') ?? '').toUpperCase()
     const pageRaw = Number(params.get('page'))
     const perPageRaw = Number(params.get('per_page'))
     const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1
     const perPage = Number.isInteger(perPageRaw) && perPageRaw >= 1 ? Math.min(perPageRaw, 100) : 20
     return {
       project: params.get('project') ?? undefined,
-      state:
-        stateRaw === 'open' || stateRaw === 'OPEN'
-          ? ('OPEN' as const)
-          : stateRaw === 'closed' || stateRaw === 'CLOSED'
-            ? ('CLOSED' as const)
-            : undefined,
-      closeReason: (CLOSE_REASONS as readonly string[]).includes(closeReasonRaw)
-        ? (closeReasonRaw as CloseReason)
-        : undefined,
+      state: parseEnum(['OPEN', 'CLOSED'] as const, params.get('state')),
+      closeReason: parseEnum(CLOSE_REASONS, params.get('closeReason')),
       assignee: params.get('assignee') ?? undefined,
       priority: params.get('priority') ?? undefined,
       labels: params.get('labels') ?? undefined,

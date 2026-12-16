@@ -96,6 +96,10 @@ export function issueRegion(data: ListData): HtmlEscapedString | Promise<HtmlEsc
         { value: 'open', label: 'Open' },
         { value: 'closed', label: 'Closed' },
       ], query.state === 'OPEN' ? 'open' : query.state === 'CLOSED' ? 'closed' : '')}
+      ${filterSelect('closeReason', '关闭原因', [
+        { value: '', label: '全部' },
+        ...CLOSE_REASONS.map((reason) => ({ value: reason, label: reason })),
+      ], query.closeReason)}
       ${filterSelect('assignee', '负责人', [
         { value: '', label: '全部' },
         { value: 'me', label: '指派给我' },

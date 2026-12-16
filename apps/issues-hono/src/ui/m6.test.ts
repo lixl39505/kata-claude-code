@@ -282,6 +282,10 @@ test('列表 closeReason 参数往返: 过滤生效, 非法值宽容降级, 隐�
   assert.match(filtered, /name="closeReason" value="NOT_PLANNED"/, '隐藏域携带 closeReason')
   assert.match(filtered, /href="\/issues\?[^"]*closeReason=NOT_PLANNED[^"]*"/, '排序链接保留 closeReason')
 
+  // 筛选控件: closeReason 为 data-filter 下拉 → 改动任一筛选经 hx-include 携带, 不再静默丢弃（spec c1）
+  assert.match(filtered, /name="closeReason" data-filter/, 'closeReason 在筛选组内携带')
+  assert.match(filtered, /<option value="NOT_PLANNED" selected>/, '当前筛选回显选中')
+
   const saved = await s.app.request('/saved-views', {
     method: 'POST',
     headers: { ...FORM, 'HX-Request': 'true', 'HX-Target': 'issue-region', cookie: fx.memberCookie },

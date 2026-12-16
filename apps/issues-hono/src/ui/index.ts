@@ -610,10 +610,9 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     return c.redirect('/issues')
   })
 
-  /** Issue 不存在或无权访问：统一 404 页（不泄露存在性）。
-   * error 缺省调用用于 issueAction 的编号垃圾兜底（彼时无原始 NOT_FOUND 可验） */
-  function renderIssueNotFound(c: Context<UiEnv, string>, error?: unknown): Response | Promise<Response> {
-    if (error !== undefined && (!(error instanceof AppError) || error.code !== 'NOT_FOUND')) throw error
+  /** Issue 不存在或无权访问：统一 404 页（不泄露存在性）。仅收 NOT_FOUND, 其余原样上抛 */
+  function renderIssueNotFound(c: Context<UiEnv, string>, error: unknown): Response | Promise<Response> {
+    if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error
     c.status(404)
     return c.html(
       Layout({
@@ -626,8 +625,9 @@ export function createUiApp(db: NodeSQLiteDatabase) {
   }
 
   /** 详情页 POST 路由同构外壳（Standards B4）：service 动作 → 重定向详情页;
-   * NOT_FOUND → 404 页, 其余 AppError → 详情页横幅; 详情页渲染自身失败
-   * （`:number` 垃圾时 positiveNumber 可先于服务层报 VALIDATION_ERROR）→ 统一 404 页兜底 */
+   * NOT_FOUND → 404 页, 其余 AppError → 详情页横幅; 横幅渲染自身仅对 NOT_FOUND
+   * 兜底 404（`:number` 垃圾时 positiveNumber 先于服务层报 VALIDATION_ERROR 可达）,
+   * 其余意外错误原样上抛为真 500（不吞错） */
   async function issueAction(c: Context<UiEnv, string>, number: number, action: () => Promise<void>): Promise<Response> {
     try {
       await action()
@@ -637,8 +637,9 @@ export function createUiApp(db: NodeSQLiteDatabase) {
       if (error.code === 'NOT_FOUND') return renderIssueNotFound(c, error)
       try {
         return await renderAppError(c, error, (banner) => renderIssueDetail(c, number, banner))
-      } catch {
-        return renderIssueNotFound(c)
+      } catch (renderError) {
+        if (!(renderError instanceof AppError) || renderError.code !== 'NOT_FOUND') throw renderError
+        return renderIssueNotFound(c, renderError)
       }
     }
   }

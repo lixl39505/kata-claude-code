@@ -36,6 +36,7 @@ import {
 } from '../services/issues.ts'
 import { AppError, ERROR_STATUS } from '../lib/errors.ts'
 import { splitCsv } from '../lib/csv.ts'
+import { positiveNumber } from '../lib/numbers.ts'
 import { SESSION_COOKIE, sessionCookieOptions } from '../lib/cookies.ts'
 import {
   ChangePasswordInput,
@@ -623,18 +624,9 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     )
   }
 
-  /** UI 轨编号校验（仿 api 层 pathNumber）：非正整数 → VALIDATION_ERROR, 详情页横幅回显 */
-  function uiNumber(value: unknown, name: string): number {
-    const raw = Number(value)
-    if (!Number.isInteger(raw) || raw < 1) {
-      throw new AppError('VALIDATION_ERROR', `${name} 编号不合法`, { [name]: '必须为正整数' })
-    }
-    return raw
-  }
-
   /** 详情页 POST 路由同构外壳（Standards B4）：service 动作 → 重定向详情页;
    * NOT_FOUND → 404 页, 其余 AppError → 详情页横幅; 详情页渲染自身失败
-   * （`:number` 垃圾时 uiNumber 可先于服务层报 VALIDATION_ERROR）→ 统一 404 页兜底 */
+   * （`:number` 垃圾时 positiveNumber 可先于服务层报 VALIDATION_ERROR）→ 统一 404 页兜底 */
   async function issueAction(c: Context<UiEnv, string>, number: number, action: () => Promise<void>): Promise<Response> {
     try {
       await action()
@@ -720,7 +712,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     const number = Number(c.req.param('number'))
     const form = await c.req.parseBody()
     return issueAction(c, number, async () => {
-      const blocker = uiNumber(form.blocker, 'blocker')
+      const blocker = positiveNumber(form.blocker, 'blocker')
       await addBlockedEdge(db, c.get('user'), number, blocker)
     })
   })
@@ -728,7 +720,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
   app.post('/issues/:number/blocked-by/:blockerNumber/remove', requireSession, async (c) => {
     const number = Number(c.req.param('number'))
     return issueAction(c, number, async () => {
-      await removeBlockedEdge(db, c.get('user'), number, uiNumber(c.req.param('blockerNumber'), 'blockerNumber'))
+      await removeBlockedEdge(db, c.get('user'), number, positiveNumber(c.req.param('blockerNumber'), 'blockerNumber'))
     })
   })
 
@@ -736,7 +728,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
     const number = Number(c.req.param('number'))
     const form = await c.req.parseBody()
     return issueAction(c, number, async () => {
-      const child = uiNumber(form.child, 'child')
+      const child = positiveNumber(form.child, 'child')
       await attachSubIssue(db, c.get('user'), number, child)
     })
   })
@@ -744,7 +736,7 @@ export function createUiApp(db: NodeSQLiteDatabase) {
   app.post('/issues/:number/sub-issues/:childNumber/remove', requireSession, async (c) => {
     const number = Number(c.req.param('number'))
     return issueAction(c, number, async () => {
-      await detachSubIssue(db, c.get('user'), number, uiNumber(c.req.param('childNumber'), 'childNumber'))
+      await detachSubIssue(db, c.get('user'), number, positiveNumber(c.req.param('childNumber'), 'childNumber'))
     })
   })
 

@@ -18,6 +18,7 @@ import {
 } from '../services/issues.ts'
 import { AppError } from '../lib/errors.ts'
 import { splitCsv } from '../lib/csv.ts'
+import { positiveNumber } from '../lib/numbers.ts'
 import {
   AddBlockedByInput,
   AttachSubIssueInput,
@@ -188,13 +189,9 @@ export function issueRoutes(db: NodeSQLiteDatabase) {
   return app
 }
 
-/** 路径参数编号解析：非正整数按 VALIDATION_ERROR（与 issue 编号一致） */
+/** 路径参数编号解析：委托 lib positiveNumber（非正整数按 VALIDATION_ERROR, 与 issue 编号一致） */
 function pathNumber(c: Context<ApiEnv, string>, name: string): number {
-  const raw = Number(c.req.param(name))
-  if (!Number.isInteger(raw) || raw < 1) {
-    throw new AppError('VALIDATION_ERROR', '编号不合法', { [name]: '必须为正整数' })
-  }
-  return raw
+  return positiveNumber(c.req.param(name), name)
 }
 
 function issueNumber(c: Context<ApiEnv, string>): number {

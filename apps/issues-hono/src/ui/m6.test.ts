@@ -295,6 +295,15 @@ test('列表 closeReason 参数往返: 过滤生效, 非法值宽容降级, 隐�
   const withViews = await (await s.app.request('/issues?closeReason=NOT_PLANNED', { headers: { cookie: fx.memberCookie } })).text()
   assert.match(withViews, /弃置视图/, '视图已保存')
   assert.match(withViews, /href="\/issues\?closeReason=NOT_PLANNED"/, '视图链接回放 closeReason')
+
+  // 失败路径: 非法枚举 OTHER 在两轨同一 CreateSavedViewInput 口径下拒绝（smell 7 直接用例）
+  const badReason = await s.app.request('/saved-views', {
+    method: 'POST',
+    headers: { ...FORM, 'HX-Request': 'true', 'HX-Target': 'issue-region', cookie: fx.memberCookie },
+    body: 'name=坏视图&closeReason=OTHER',
+  })
+  assert.equal(badReason.status, 400)
+  assert.match(await badReason.text(), /输入不合法/)
 })
 
 test('列表 Frontier 组合经 UI 可达: state=open&assignee=none&no_open_blockers=true', async () => {

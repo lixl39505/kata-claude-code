@@ -230,6 +230,17 @@ test('saved-views: CRUD + 仅自己 + query 校验（未知键 400, 非法值 40
     ).status,
     400,
   )
+  // closeReason 非法枚举（OTHER 不是合同枚举值）同样拒绝（smell 7 直接用例）
+  assert.equal(
+    (
+      await fx.app.request('/api/v1/saved-views', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: fx.adminCookie },
+        body: JSON.stringify({ name: 'x', query: { closeReason: 'OTHER' } }),
+      })
+    ).status,
+    400,
+  )
   assert.equal(
     (
       await fx.app.request('/api/v1/saved-views', {

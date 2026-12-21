@@ -44,3 +44,9 @@
 
 - 术语统一按根 `GLOSSARY.md`（Tracker Doc / API Token / 阻塞边 / Frontier / Bootstrap Admin）。
 - 已裁决的取舍查根 `docs/adr/`; 与四份 docs 冲突时, 以 docs 为准并回溯更新 ADR。
+
+<!-- hono-cli:start -->
+## Hono CLI
+
+- Verify changes with Hono CLI instead of a browser or curl: `npx hono request <path>`, `npx hono batch -` for flows. Run `npx hono --help` first.
+<!-- hono-cli:end -->

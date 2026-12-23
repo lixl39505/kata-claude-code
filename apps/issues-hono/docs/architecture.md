@@ -11,7 +11,7 @@
 | 层 | 选型 | 版本 | 说明 |
 |---|---|---|---|
 | 运行时 | Node.js 原生 TS（type stripping） | `>=26.11` | strip-only：仅可擦除语法；`node:sqlite` 的 `Database` 命名要求 26.11+ |
-| Web 框架 | hono + @hono/node-server | 5.x / 2.x | `serve({ fetch: app.fetch, port })`；升级裁决见 ADR 0003 |
+| Web 框架 | hono + @hono/node-server | 5.x / 2.x | `serve({ fetch: app.fetch, port })` |
 | 模板 | hono/html（tagged templates） | 同 hono | 无 JSX 的理由即零构建；插值自动 HTML 转义，`raw()` 需自行转义、原则上不用；布局用自定义 Layout 组件 |
 | 校验 | arktype + @hono/standard-validator | 2.x / 0.4.x | 经 Standard Schema v1 对接，`sValidator` 挂路由 |
 | 数据 | node:sqlite（内置模块）+ drizzle-orm | drizzle `1.0.0-rc.6` | **精确版本锁定**（不用 `^`，防 RC 漂移），理由见 ADR 0002 |

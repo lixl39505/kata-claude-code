@@ -6,3 +6,9 @@ allowBuilds:
   better-sqlite3: true
   esbuild: true
   unrs-resolver: true
+
+overrides:
+  # GHSA-mrhx-c7xc-m3w5（zod < 4.6.6 校验超大集合内存耗尽）: 该限定 override 使 drizzle-orm 的
+  # 可选 zod peer 不再装入依赖图（应用代码从不 import zod / drizzle-orm/zod, 无功能影响;
+  # 不波及 issues-nextjs 自有的 zod 依赖）
+  "drizzle-orm@1.0.0-rc.6>zod@<4.6.6": "4.6.7"

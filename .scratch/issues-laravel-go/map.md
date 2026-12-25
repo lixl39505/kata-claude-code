@@ -28,10 +28,11 @@ Labels: wayfinder:map
 
 <!-- 逐票闭合后追加：[票名](issues/NN-slug.md)：一行答案 gist -->
 
+- [htmx 4 现状核查](issues/02-htmx4-status-facts.md)：v4.0.2 为 GitHub latest（3.x 不存在；2.x 无限期维护；npm latest 仍 2.0.11，4.x 挂 next 至 2027 初）；破坏面核心 = fetch() 取代 XHR、显式继承（`:inherited`）、4xx/5xx 默认 swap、`HX-Target` 变 `tag#id`、`HX-Trigger`+`HX-Trigger-Name` 合并为 `HX-Source`、新增 `HX-Request-Type: partial|full`；八条模式判定 = 5 照搬 / 2 等效适配（#4 片段判定、#1/#7 继承面）/ 1 无关，无一需重设计；自托管钉法 = `dist/htmx.min.js` 入库 + sha256（三渠道字节一致实测）+ 版本化 URL。发现分支：`research/02-htmx4-status-facts`
+
 ## Not yet specified
 
 - **执行票粒度再切分**：M3（Issue 核心）偏大，到达时可能拆 API 轨 / UI 轨两票；其余里程碑若超一张会话的量亦同——推进到前沿时再切，不预切。
-- **htmx 4 对八条交互模式的影响面**：等 htmx 4 现状核查票落地后，若 4.x 相对 2.x 有咬合八条模式的破坏性变更，需把「模式照搬」细化为「模式等效适配」——幅度未知，待研究。
 - **认证细节选型**（hash 算法参数、会话 cookie 属性、API Token hash 方式）与 **M0 骨架的 Go 项目结构**（内部包划分、module path）：挂靠在栈决策锁定票内，不单独立票。
 
 ## Out of scope
